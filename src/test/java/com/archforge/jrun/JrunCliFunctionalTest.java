@@ -3,6 +3,7 @@ package com.archforge.jrun;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 命令行背后的 Gradle 任务：jrunAdd / jrunResolve，以及多模块的模块映射。 */
@@ -51,18 +52,18 @@ class JrunCliFunctionalTest extends AbstractJrunTest {
     }
 
     @Test
-    void multiModuleBuildsGetLaunchersAndAModuleMap() {
-        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app', 'tools:cli'\n");
-        buildScript("plugins { id 'com.archforge.jrun' }\n");
+    void containerRootBuildsGetAModuleMapWithoutApplyingJrunToRoot() {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app', 'tools:cli'\n"
+                + "project(':tools:cli').projectDir = file('custom/cli')\n");
+        write("tools/.keep", "");
         write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
-        write("tools/cli/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
+        write("custom/cli/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
 
         runner("jrunInit").build();
 
-        assertTrue(exists("jrun") && exists("app/jrun") && exists("tools/cli/jrun"),
-                "every project applying the plugin gets its own launcher");
-        assertEquals(":app=app\napp=app\n:tools:cli=tools/cli\ncli=tools/cli\n",
+        assertEquals(":app=app\napp=app\n:tools:cli=custom/cli\ncli=custom/cli\n",
                 read("build/jrun/modules.properties"));
+        assertFalse(exists("jrun"), "the root container must not get a launcher by default");
         assertTrue(read("app/build/jrun/" + platformDir() + "/inputs.sha256").contains("  ../settings.gradle\n"),
                 "a module's cache must also depend on the root settings");
     }
