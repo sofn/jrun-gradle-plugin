@@ -33,8 +33,8 @@ final class RuntimeMetadataWriter {
     private RuntimeMetadataWriter() {
     }
 
-    static void write(Project project, JrunExtension extension, List<ScriptResolver.ResolvedScript> scripts)
-            throws IOException {
+    static void write(Project project, JrunConfig.ProjectConfig config,
+                      List<ScriptResolver.ResolvedScript> scripts) throws IOException {
         Path outDir = project.getLayout().getBuildDirectory().get().getAsFile().toPath().resolve(OUTPUT_DIR);
         // argfile 里的 classpath 是平台相关的（Windows 用 D:\... + ";"，Linux/WSL 用 /mnt/d/... + ":"）。
         // 同一台机器上 Windows 与 WSL 共用 build/ 目录，必须按平台分目录，否则会互相覆盖。
@@ -49,8 +49,7 @@ final class RuntimeMetadataWriter {
         FileWrites.writeIfChanged(argsDir.resolve("source.args"),
                 "--class-path\n" + quotedClasspath + "\n--source\n" + resolveRelease(project) + "\n");
 
-        FileWrites.writeIfChanged(outDir.resolve("default-target.txt"),
-                extension.getMainClass().getOrElse("") + "\n");
+        FileWrites.writeIfChanged(outDir.resolve("default-target.txt"), config.main() + "\n");
 
         // scripts 一览（./jrun --help 展示用）与每个 script 的元数据（启动器执行用）
         StringBuilder props = new StringBuilder();

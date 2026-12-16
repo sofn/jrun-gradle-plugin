@@ -22,12 +22,11 @@ class JrunScriptFunctionalTest extends AbstractJrunTest {
         Assumptions.assumeTrue(findBash() != null, "bash not available on this machine, skipping launcher tests");
 
         settings("script-test");
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun {
-                    scripts.put('plain', 'Hello')
-                    scripts.put('fixed', 'Hello a=1 --server.port=18071')
-                }
+        minimalBuild();
+        config("""
+                [scripts]
+                plain = "Hello"
+                fixed = "Hello a=1 --server.port=18071"
                 """);
         write("main/Hello.java", """
                 public class Hello {

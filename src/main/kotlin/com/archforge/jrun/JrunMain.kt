@@ -43,8 +43,9 @@ fun JavaExec.jrunMain(target: String) {
               // 1) 想运行 Gradle 任务：直接用原生写法
               tasks.register("verify2") { dependsOn("build") }
 
-              // 2) 想让它同时能被 ./jrun 调用：走 script DSL
-              jrun { script("verify2", "gradle:build") }
+              // 2) 想让它同时能被系统 jrun 调用：写到 jrun.toml
+              [scripts.verify2]
+              target = "gradle:build"
             """.trimIndent()
         )
     }
@@ -53,8 +54,9 @@ fun JavaExec.jrunMain(target: String) {
             """
             jrunMain() expects a main class name, but got the source file "$target".
             Use the class name instead (e.g. jrunMain("com.example.App")),
-            or declare it with the script DSL which derives the class name for you:
-              jrun { script("hello", "$target") }
+            or declare it in jrun.toml, which derives the class name for you:
+              [scripts.hello]
+              target = "$target"
             """.trimIndent()
         )
     }

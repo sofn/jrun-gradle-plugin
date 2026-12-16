@@ -39,9 +39,55 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     }
 
     @Test
+    void tomlMainAndScriptsWriteRuntimeMetadata() {
+        settings("toml-config");
+        minimalBuild();
+        config("""
+                main = "com.example.App"
+
+                [scripts]
+                dev = "com.example.App"
+                hello = "Hello.java"
+                """);
+
+        runner("jrunInit").build();
+
+        assertEquals("com.example.App\n", read("build/jrun/default-target.txt"));
+        assertTrue(read("build/jrun/scripts.properties").contains("dev=com.example.App"));
+        assertTrue(read("build/jrun/scripts.properties").contains("hello=Hello.java"));
+    }
+
+    @Test
+    void launchersAreNotGeneratedByDefaultAndExistingFilesAreUntouched() {
+        settings("no-default-launchers");
+        minimalBuild();
+        write("jrun", "# old launcher\n");
+        write("jrun.bat", "@echo off\r\nrem old launcher\r\n");
+
+        runner("help").build();
+
+        assertEquals("# old launcher\n", read("jrun"));
+        assertTrue(read("jrun.bat").contains("old launcher"));
+    }
+
+    @Test
+    void explicitLaunchersAreGeneratedWithoutDeletingOtherOldFiles() {
+        settings("explicit-launchers");
+        minimalBuild();
+        config("launchers = [\"bash\"]\n");
+        write("jrun.bat", "@echo off\r\nrem keep me\r\n");
+
+        runner("help").build();
+
+        assertTrue(read("jrun").contains("JRUN_VERSION="));
+        assertTrue(read("jrun.bat").contains("keep me"));
+    }
+
+    @Test
     void launchersAreGeneratedWithCorrectEncodings() throws Exception {
         settings("launchers");
         minimalBuild();
+        config("launchers = [\"bash\", \"cmd\"]\n");
 
         runner("help").build();
 
@@ -70,6 +116,7 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     void launcherGenerationIsIdempotent() throws Exception {
         settings("idempotent");
         minimalBuild();
+        config("launchers = [\"bash\", \"cmd\"]\n");
 
         runner("help").build();
         FileTime first = Files.getLastModifiedTime(projectDir.resolve("jrun"));
@@ -117,14 +164,14 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     @Test
     void scriptsAndDefaultTargetAreWritten() {
         settings("scripts");
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun {
-                    mainClass = 'com.example.App'
-                    scripts.put('dev', 'com.example.App')
-                    scripts.put('hello', 'Hello.java')
-                    scripts.put('api', 'com.example.App --server.port=8080')
-                }
+        minimalBuild();
+        config("""
+                main = "com.example.App"
+
+                [scripts]
+                dev = "com.example.App"
+                hello = "Hello.java"
+                api = "com.example.App --server.port=8080"
                 """);
 
         runner("jrunInit").build();
@@ -175,8 +222,8 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
                 }
                 repositories { mavenCentral() }
                 dependencies { implementation platform('org.springframework.boot:spring-boot-dependencies:4.1.2') }
-                jrun { mainClass = 'com.example.App' }
                 """);
+        config("main = \"com.example.App\"\n");
 
         // 只跑到配置阶段（tasks），不解析业务依赖：验证两个插件互不破坏配置模型
         String out = runner("tasks").build().getOutput();
@@ -184,22 +231,23 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
         assertTrue(out.contains("jrunInit"),
                 "jrun's task should still be registered next to Spring Boot:\n" + out);
         assertFalse(out.contains("UnknownPropertyException"),
-                "jrun extension should be usable next to Spring Boot:\n" + out);
+                "Spring Boot configuration should coexist with jrun:\n" + out);
     }
 
     @Test
-    void kotlinDslConfigurationWorks() {
+    void kotlinBuildScriptWorksWithTomlConfiguration() {
         write("settings.gradle.kts", "rootProject.name = \"kts\"\n");
         write("build.gradle.kts", """
                 plugins {
                     id("com.archforge.jrun")
                 }
+                """);
+        config("""
+                main = "com.example.App"
 
-                jrun {
-                    mainClass = "com.example.App"
-                    scripts.put("dev", "com.example.App")
-                    scripts.put("hello", "Hello.java")
-                }
+                [scripts]
+                dev = "com.example.App"
+                hello = "Hello.java"
                 """);
 
         runner("jrunInit").build();
@@ -208,7 +256,7 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
         assertEquals("""
                 dev=com.example.App
                 hello=Hello.java
-                """, props, "Kotlin DSL should configure scripts the same way as Groovy DSL");
+                """, props, "a Kotlin build script should coexist with TOML script configuration");
     }
 
     @Test
@@ -270,11 +318,10 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     void intellijRunUsesGradleTypeSoClasspathComesFromGradle() {
         // 默认就生成，不需要任何配置
         settings("escape");
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun {
-                    scripts.put('quote', 'a.b.C --msg="hi & bye"')
-                }
+        minimalBuild();
+        config("""
+                [scripts]
+                quote = "a.b.C --msg=\"hi & bye\""
                 """);
 
         runner("help").build();
@@ -289,64 +336,16 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     }
 
     @Test
-    void defaultLaunchersAreBashAndCmdOnly() {
-        settings("default-launchers");
+    void invalidLauncherNamesFailConfigurationClearly() {
+        settings("invalid-launcher");
         minimalBuild();
+        config("launchers = [\"powershell\"]\n");
 
-        runner("help").build();
+        String out = runner("help").buildAndFail().getOutput();
 
-        assertTrue(exists("jrun"), "bash launcher should be generated by default");
-        assertTrue(exists("jrun.bat"), "cmd launcher should be generated by default");
-        assertFalse(exists("jrun.ps1"),
-                "powershell launcher must be OFF by default (one Windows entry point is enough); "
-                        + "enable it explicitly with launchers = ['bash','cmd','powershell']");
+        assertTrue(out.contains("unsupported launcher 'powershell'"),
+                "invalid launcher names should fail with the TOML key context, got:\n" + out);
     }
-
-    @Test
-    void launchersCanBeNarrowedToBashOnly() {
-        settings("launcher-toggle");
-
-        // 1) 默认：bash + cmd
-        minimalBuild();
-        runner("help").build();
-        assertTrue(exists("jrun"), "bash launcher should be generated by default");
-        assertTrue(exists("jrun.bat"), "cmd launcher should be generated by default");
-
-        // 2) 收窄到只剩 bash：bat 必须被删除
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun { launchers = ['bash'] }
-                """);
-        runner("help").build();
-        assertTrue(exists("jrun"), "bash launcher should remain");
-        assertFalse(exists("jrun.bat"), "removing cmd from launchers must delete jrun.bat");
-    }
-
-    /**
-     * PowerShell 启动器已被彻底移除：PowerShell 可以直接执行 jrun.bat。
-     * 旧配置里写了 powershell 时，只告警忽略，不生成文件、也不让构建失败。
-     */
-    @Test
-    void powershellLauncherIsGoneAndIgnoredWithWarning() {
-        settings("no-ps");
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun { launchers = ['bash', 'cmd', 'powershell'] }
-                """);
-
-        // 先在项目里放一个历史遗留的 jrun.ps1，验证升级后会被清理
-        write("jrun.ps1", "# stale launcher from an older plugin version\n");
-
-        String out = runner("help").build().getOutput();
-
-        assertFalse(exists("jrun.ps1"),
-                "jrun.ps1 must not exist: the launcher is removed and stale copies are cleaned up");
-        assertTrue(exists("jrun"), "bash launcher should still be generated");
-        assertTrue(exists("jrun.bat"), "cmd launcher should still be generated");
-        assertTrue(out.contains("PowerShell launcher has been removed"),
-                "configuring powershell should warn instead of silently doing nothing, got:\n" + out);
-    }
-
 
     /**
      * 为 classpath 模式的 script 生成 Gradle 任务：classpath 由 Gradle 解析，
@@ -355,12 +354,11 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     @Test
     void scriptTasksRunWithGradleClasspath() {
         settings("script-tasks");
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun {
-                    scripts.put('dev', 'com.example.App --server.port=8080')
-                    scripts.put('hello', 'Hello.java')
-                }
+        minimalBuild();
+        config("""
+                [scripts]
+                dev = "com.example.App --server.port=8080"
+                hello = "Hello.java"
                 """);
         write("main/com/example/App.java", """
                 package com.example;
@@ -397,13 +395,12 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     @Test
     void scriptTasksCoverSimpleClassNames() {
         settings("script-tasks-simple");
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun {
-                    scripts.put('hello', 'Hello.java')
-                    scripts.put('hello2', 'Hello')
-                    scripts.put('verify', 'gradle:build')
-                }
+        minimalBuild();
+        config("""
+                [scripts]
+                hello = "Hello.java"
+                hello2 = "Hello"
+                verify = "gradle:build"
                 """);
         write("main/Hello.java", """
                 public class Hello {
@@ -448,76 +445,8 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
 
         assertTrue(out.contains("expects a main class name"),
                 "should explain that a class name is required, got:\n" + out);
-        assertTrue(out.contains("jrun { script("),
-                "should point at the script DSL as the correct alternative, got:\n" + out);
-    }
-
-    /**
-     * `jrun { }` 块内的 script(...) 简写（等价于 scripts.put）。
-     */
-    @Test
-    void scriptShorthandWorksInsideJrunBlock() {
-        write("settings.gradle.kts", "rootProject.name = \"dsl-block\"\n");
-        write("build.gradle.kts", """
-                plugins { id("com.archforge.jrun") }
-
-                jrun {
-                    script("inside", "com.example.App")
-                }
-                """);
-        write("main/com/example/App.java", """
-                package com.example;
-
-                public class App {
-                    public static void main(String[] args) {
-                        System.out.println("BLOCK_OK");
-                    }
-                }
-                """);
-
-        String listed = runner("tasks", "--group", "jrun").build().getOutput();
-        assertTrue(listed.contains("jrunInside"),
-                "script(...) inside the jrun block should register the task, got:\n" + listed);
-        assertTrue(runner("jrunInside").build().getOutput().contains("BLOCK_OK"),
-                "the task should actually run");
-    }
-
-    /**
-     * 顶层 `script(name, target)` DSL：一行声明 script，走完整的 jrun 机制
-     * （注册任务 + scripts.properties + .run 配置）。
-     */
-    @Test
-    void topLevelScriptDslDeclaresAScript() {        write("settings.gradle.kts", "rootProject.name = \"dsl\"\n");
-        write("build.gradle.kts", """
-                import com.archforge.jrun.script
-
-                plugins { id("com.archforge.jrun") }
-
-                script("hello3", "com.example.App")
-                """);
-        write("main/com/example/App.java", """
-                package com.example;
-
-                public class App {
-                    public static void main(String[] args) {
-                        System.out.println("DSL_ARGV=" + String.join(",", args));
-                    }
-                }
-                """);
-
-        // 走完整机制：任务、脚本元数据、IDE 运行配置都应该有
-        runner("jrunInit").build();
-
-        String listed = runner("tasks", "--group", "jrun").build().getOutput();
-        assertTrue(listed.contains("jrunHello3"),
-                "script(...) should register the task, got:\n" + listed);
-        assertTrue(exists(".run/jrun - hello3.run.xml"),
-                "script(...) should also produce an IntelliJ run configuration");
-        assertTrue(read("build/jrun/scripts.properties").contains("hello3=com.example.App"),
-                "script(...) should be visible to ./jrun via scripts.properties");
-
-        assertTrue(runner("jrunHello3").build().getOutput().contains("DSL_ARGV="),
-                "the generated task should actually run the class");
+        assertTrue(out.contains("[scripts.verify2]"),
+                "should point at jrun.toml as the correct alternative, got:\n" + out);
     }
 
     /**
@@ -560,12 +489,12 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     @Test
     void taskPrefixCanBeCleared() {
         settings("prefix");
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun {
-                    taskPrefix = ''
-                    scripts.put('hello', 'com.example.App')
-                }
+        minimalBuild();
+        config("""
+                task-prefix = ""
+
+                [scripts]
+                hello = "com.example.App"
                 """);
 
         String listed = runner("tasks", "--group", "jrun").build().getOutput();
@@ -605,14 +534,13 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     @Test
     void intellijRunsMatchGeneratedTasksAndArePrunedWhenDisabled() {
         settings("idea-runs");
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun {
-                    scripts.put('dev', 'com.example.App')
-                    scripts.put('api', 'com.example.App --server.port=8080')
-                    scripts.put('hello', 'Hello.java')
-                    scripts.put('verify', 'gradle:build')
-                }
+        minimalBuild();
+        config("""
+                [scripts]
+                dev = "com.example.App"
+                api = "com.example.App --server.port=8080"
+                hello = "Hello.java"
+                verify = "gradle:build"
                 """);
 
         runner("help").build();
@@ -630,12 +558,11 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
                 "the run configuration should point at the generated task, got: " + api);
 
         // 显式关闭后，之前生成的文件必须被清理
-        buildScript("""
-                plugins { id 'com.archforge.jrun' }
-                jrun {
-                    generateIntellijRuns = false
-                    scripts.put('dev', 'com.example.App')
-                }
+        config("""
+                generate-intellij-runs = false
+
+                [scripts]
+                dev = "com.example.App"
                 """);
         runner("help").build();
         assertFalse(exists(".run/jrun - dev.run.xml"),
@@ -647,6 +574,7 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     void launchersCarryThePluginVersion() {
         settings("version");
         minimalBuild();
+        config("launchers = [\"bash\", \"cmd\"]\n");
 
         runner("help").build();
 

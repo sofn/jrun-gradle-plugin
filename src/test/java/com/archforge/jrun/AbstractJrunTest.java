@@ -44,6 +44,11 @@ abstract class AbstractJrunTest {
         buildScript("plugins { id 'com.archforge.jrun' }\n");
     }
 
+    /** 写构建根的 jrun.toml。 */
+    protected void config(String content) {
+        write("jrun.toml", content);
+    }
+
     protected Path write(String relativePath, String content) {
         try {
             Path target = projectDir.resolve(relativePath);

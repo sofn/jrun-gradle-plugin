@@ -25,10 +25,10 @@ final class IdeaConfigGenerator {
     private IdeaConfigGenerator() {
     }
 
-    static void generate(Project project, JrunExtension extension, List<ScriptResolver.ResolvedScript> scripts)
+    static void generate(Project project, boolean enabled, List<ScriptResolver.ResolvedScript> scripts)
             throws IOException {
         Path runDir = project.getProjectDir().toPath().resolve(".run");
-        if (!extension.getGenerateIntellijRuns().get()) {
+        if (!enabled) {
             prune(runDir, Set.of());
             return;
         }

@@ -7,13 +7,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.gradle.api.Project;
 
-/** 在项目根目录生成 ./jrun（bash）与 jrun.bat（CMD），并清理被关掉的或旧版本遗留的启动器。 */
+/** 仅在 jrun.toml 显式配置时生成项目内启动器，并写出模块目录映射。 */
 final class LauncherGenerator {
 
     static final String VERSION_PLACEHOLDER = "@JRUN_VERSION@";
@@ -21,27 +22,19 @@ final class LauncherGenerator {
     private LauncherGenerator() {
     }
 
-    static void generate(Project project, JrunExtension extension) throws IOException {
-        Set<String> requested = extension.getLaunchers().get().stream()
+    static void generate(Project project, List<String> configuredLaunchers) throws IOException {
+        Set<String> requested = configuredLaunchers.stream()
                 .map(s -> s.toLowerCase(Locale.ROOT).trim())
                 .collect(Collectors.toSet());
-
-        boolean wantBash = requested.contains("bash") || requested.contains("sh");
-        boolean wantCmd = requested.contains("cmd") || requested.contains("bat") || requested.contains("windows");
-
-        // PowerShell 启动器已被移除：PowerShell 可以直接执行 jrun.bat，
-        // 多维护一份 .ps1 只会带来行为漂移的风险（Gradle 本身也只有 gradlew / gradlew.bat）。
-        if (requested.contains("powershell") || requested.contains("ps1") || requested.contains("pwsh")) {
-            project.getLogger().warn(
-                    "[jrun] The PowerShell launcher has been removed. PowerShell can run jrun.bat "
-                            + "directly, so 'powershell' in jrun.launchers is ignored.");
-        }
-
-        // bash：LF；CMD：CRLF（CMD 的 goto/label 解析要求 CRLF）。
-        // 未启用的平台会删掉此前生成的文件，避免"关了还在"的困惑。
         Path root = project.getProjectDir().toPath();
-        writeOrRemove(project, wantBash, root.resolve("jrun"), "jrun.sh", false);
-        writeOrRemove(project, wantCmd, root.resolve("jrun.bat"), "jrun.bat", true);
+
+        // 默认什么启动器都不生成；显式配置才写。旧版残留的 jrun / jrun.bat 绝不主动删除。
+        if (requested.contains("bash")) {
+            writeLauncher(project, root.resolve("jrun"), "jrun.sh", false);
+        }
+        if (requested.contains("cmd")) {
+            writeLauncher(project, root.resolve("jrun.bat"), "jrun.bat", true);
+        }
 
         // 清理旧版本升级后遗留的文件（jrun.ps1 启动器、jrun.json 清单都已移除）
         Files.deleteIfExists(root.resolve("jrun.ps1"));
@@ -71,12 +64,8 @@ final class LauncherGenerator {
         return content.replace(VERSION_PLACEHOLDER, JrunVersion.get());
     }
 
-    private static void writeOrRemove(Project project, boolean enabled, Path target, String resourceName,
+    private static void writeLauncher(Project project, Path target, String resourceName,
                                       boolean crlf) throws IOException {
-        if (!enabled) {
-            Files.deleteIfExists(target);
-            return;
-        }
         String content = render(resourceName);
 
         // .bat 必须保持纯 ASCII：Windows 控制台默认代码页常常是 GBK/CP936，

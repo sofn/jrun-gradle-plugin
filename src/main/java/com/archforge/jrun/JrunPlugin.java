@@ -2,11 +2,11 @@ package com.archforge.jrun;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gradle.api.Plugin;
@@ -40,26 +40,23 @@ public class JrunPlugin implements Plugin<Project> {
         warnIfGradleTooOld(project);
         FlatLayoutConfigurer.configureRepositories(project);
 
-        JrunExtension extension = project.getExtensions().create("jrun", JrunExtension.class);
-        // 默认只生成 bash + cmd，与 gradlew / gradlew.bat 的结构一致
-        extension.getLaunchers().convention(List.of("bash", "cmd"));
-        extension.getGenerateIntellijRuns().convention(true);
-        extension.getTaskPrefix().convention(GROUP);
+        JrunConfig.ProjectConfig config = readConfig(project);
+        warnIfModuleHasOwnConfig(project);
 
         FlatLayoutConfigurer.configure(project);
         // 配置阶段解析出的 scripts，jrunInit 执行时据此写运行时元数据
         AtomicReference<List<ScriptResolver.ResolvedScript>> resolvedScripts = new AtomicReference<>(List.of());
-        TaskProvider<Task> initTask = registerInitTask(project, extension, resolvedScripts);
+        TaskProvider<Task> initTask = registerInitTask(project, config, resolvedScripts);
         hookStandardTasks(project, initTask);
         project.getTasks().register(ADD_TASK, JrunAddTask.class, task -> {
             task.setGroup(GROUP);
-            task.setDescription("Add dependencies to the build script (./jrun add)");
+            task.setDescription("Add dependencies to the build script (jrun add)");
             task.getConfiguration().convention("implementation");
             task.getBuildFile().set(project.getBuildFile());
         });
         project.getTasks().register(RESOLVE_TASK, JrunResolveTask.class, task -> {
             task.setGroup(GROUP);
-            task.setDescription("Verify that the dependencies of a configuration resolve (./jrun add)");
+            task.setDescription("Verify that the dependencies of a configuration resolve (jrun add)");
             task.getConfiguration().convention("implementation");
             task.setConfigurations(project.getConfigurations());
         });
@@ -67,33 +64,43 @@ public class JrunPlugin implements Plugin<Project> {
         // kotlin / groovy 的 sourceSet 扩展只有在它们自己被应用后才存在，所以放到 afterEvaluate
         project.afterEvaluate(p -> {
             FlatLayoutConfigurer.configureJvmLanguageSources(p);
-            Map<String, ScriptResolver.Spec> specs = new TreeMap<>();
-            for (JrunScript s : extension.getScriptDefinitions()) {
-                specs.put(s.getName(), new ScriptResolver.Spec(s.getTarget().get(), s.getArgs().get(),
-                        s.getDependsOn().get()));
-            }
             List<ScriptResolver.ResolvedScript> scripts =
-                    new ScriptResolver(p.getProjectDir().toPath(), extension.getTaskPrefix().getOrElse(GROUP))
-                            .resolve(extension.getScripts().get(), specs);
+                    new ScriptResolver(p.getProjectDir().toPath(), config.taskPrefix())
+                            .resolve(config.scripts(), config.scriptSpecs());
             resolvedScripts.set(scripts);
             registerScriptTasks(p, scripts);
             try {
-                LauncherGenerator.generate(p, extension);
-                IdeaConfigGenerator.generate(p, extension, scripts);
+                LauncherGenerator.generate(p, config.launchers());
+                IdeaConfigGenerator.generate(p, config.generateIntellijRuns(), scripts);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
         });
 
-        if (project == project.getRootProject()) {
-            // 根项目应用插件时写出模块映射，./jrun -m <模块> 据此找到子项目目录
-            project.getGradle().projectsEvaluated(gradle -> {
-                try {
-                    LauncherGenerator.writeModulesMap(project);
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-            });
+        // 在任意应用插件的项目里注册；根项目可以只是 settings 容器，只要至少一个模块应用了插件就能写出映射
+        project.getGradle().projectsEvaluated(gradle -> {
+            try {
+                LauncherGenerator.writeModulesMap(project.getRootProject());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    private JrunConfig.ProjectConfig readConfig(Project project) {
+        try {
+            Path file = project.getRootProject().getProjectDir().toPath().resolve(JrunConfig.FILE_NAME);
+            return JrunTomlParser.read(file).forGradlePath(project.getPath());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private void warnIfModuleHasOwnConfig(Project project) {
+        if (project != project.getRootProject()
+                && project.getProjectDir().toPath().resolve(JrunConfig.FILE_NAME).toFile().isFile()) {
+            project.getLogger().warn("[jrun] {} is ignored; only the build-root jrun.toml is read",
+                    project.getProjectDir().toPath().resolve(JrunConfig.FILE_NAME));
         }
     }
 
@@ -158,17 +165,17 @@ public class JrunPlugin implements Plugin<Project> {
         }
     }
 
-    private TaskProvider<Task> registerInitTask(Project project, JrunExtension extension,
+    private TaskProvider<Task> registerInitTask(Project project, JrunConfig.ProjectConfig config,
                                                 AtomicReference<List<ScriptResolver.ResolvedScript>> scripts) {
         return project.getTasks().register(INIT_TASK, task -> {
             task.setGroup(GROUP);
-            task.setDescription("初始化 jrun：生成 java @argfile 与 scripts 元数据，供 ./jrun 使用");
+            task.setDescription("初始化 jrun：生成 java @argfile 与 scripts 元数据，供系统 jrun 使用");
             // classpath 里含本项目的 build/classes 和其他模块（project 依赖）的 jar，都要先构建出来
             task.dependsOn(project.getExtensions().getByType(SourceSetContainer.class)
                     .getByName(SourceSet.MAIN_SOURCE_SET_NAME).getRuntimeClasspath());
             task.doLast(t -> {
                 try {
-                    RuntimeMetadataWriter.write(project, extension, scripts.get());
+                    RuntimeMetadataWriter.write(project, config, scripts.get());
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
