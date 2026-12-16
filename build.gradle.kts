@@ -58,6 +58,8 @@ tasks.withType<Javadoc>().configureEach {
 }
 
 dependencies {
+    implementation("org.tomlj:tomlj:1.1.1")
+
     testImplementation(platform("org.junit:junit-bom:5.14.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
