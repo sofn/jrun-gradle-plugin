@@ -296,7 +296,7 @@ if [[ "${1:-}" == "add" ]]; then shift; add_dependencies "$@"; exit $?; fi
 #   classpath 模式运行的是 build/classes 里的 .class，源码一变就必须重新编译，否则会跑到旧代码。
 # 规则必须与插件的 InputsFingerprint 一致
 # ---------------------------------------------------------------------------
-BUILD_FILES=(build.gradle build.gradle.kts gradle.properties gradle/libs.versions.toml settings.gradle settings.gradle.kts)
+BUILD_FILES=(build.gradle build.gradle.kts gradle.properties gradle/libs.versions.toml jrun.toml settings.gradle settings.gradle.kts)
 
 sha256_files() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -322,10 +322,12 @@ build_root() {
 # 本项目与构建根目录下现有的构建文件（用来发现 jrunInit 之后才新建的文件）
 inputs_candidates() {
   local f root d prefix=""
+  root="$(build_root)"
   for f in "${BUILD_FILES[@]}"; do
+    # 模块目录里的 jrun.toml 被忽略；只有构建根配置是缓存输入
+    if [[ "$f" == "jrun.toml" && "$root" != "$ROOT_DIR" ]]; then continue; fi
     if [[ -f "$f" ]]; then printf '%s\n' "$f"; fi
   done
-  root="$(build_root)"
   if [[ "$root" != "$ROOT_DIR" ]]; then
     d="$ROOT_DIR"
     while [[ "$d" != "$root" ]]; do d="$(dirname -- "$d")"; prefix="../$prefix"; done
@@ -338,6 +340,7 @@ inputs_candidates() {
     while IFS= read -r dep; do
       if [[ -z "$dep" ]]; then continue; fi
       for f in "${BUILD_FILES[@]}"; do
+        if [[ "$f" == "jrun.toml" ]]; then continue; fi
         if [[ -f "$dep/$f" ]]; then printf '%s\n' "$dep/$f"; fi
       done
     done < "$ARGS_DIR/input-roots"

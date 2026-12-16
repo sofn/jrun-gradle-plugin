@@ -28,7 +28,7 @@ final class InputsFingerprint {
     /** 影响 classpath 的构建输入（字典序）；先查项目目录，再查构建根目录（多模块时以 ../ 记录）。 */
     static final List<String> BUILD_FILES = List.of(
             "build.gradle", "build.gradle.kts", "gradle.properties",
-            "gradle/libs.versions.toml", "settings.gradle", "settings.gradle.kts");
+            "gradle/libs.versions.toml", "jrun.toml", "settings.gradle", "settings.gradle.kts");
 
     /** 编译进 build/classes 与 build/resources 的目录；test/ 不在运行 classpath 上。 */
     static final List<String> SOURCE_DIRS = List.of("main", "resources");
@@ -53,8 +53,13 @@ final class InputsFingerprint {
         Set<Path> bases = new LinkedHashSet<>(List.of(projectDir.normalize(), rootDir.normalize()));
         dependencyDirs.forEach(d -> bases.add(d.normalize()));
         List<String> files = new ArrayList<>();
+        Path normalizedRoot = rootDir.normalize();
         for (Path base : bases) {
             for (String name : BUILD_FILES) {
+                // 模块目录里的 jrun.toml 按设计被忽略，因此也不是缓存输入
+                if (name.equals("jrun.toml") && !base.equals(normalizedRoot)) {
+                    continue;
+                }
                 Path file = base.resolve(name);
                 if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
                     files.add(relative(projectDir, file));

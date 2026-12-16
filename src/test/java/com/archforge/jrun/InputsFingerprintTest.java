@@ -30,10 +30,13 @@ class InputsFingerprintTest {
         write("gradle/libs.versions.toml", "hello\n");
         write("app/build.gradle.kts", "hello\n");
         write("app/gradle.properties", "hello\n");
+        write("jrun.toml", "hello\n");
+        write("app/jrun.toml", "hello\n");
 
         assertEquals(HELLO + "  build.gradle.kts\n"
                         + HELLO + "  gradle.properties\n"
                         + HELLO + "  ../gradle/libs.versions.toml\n"
+                        + HELLO + "  ../jrun.toml\n"
                         + HELLO + "  ../settings.gradle.kts\n",
                 InputsFingerprint.inputs(root.resolve("app"), root));
     }
