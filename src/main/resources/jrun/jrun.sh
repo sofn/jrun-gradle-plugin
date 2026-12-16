@@ -123,17 +123,17 @@ gradle_run() {
 }
 
 # ---------------------------------------------------------------------------
-# 全局命令：jrun init，或者委托给最近项目自己的 ./jrun
+# 全局命令：jrun init，或找到最近的 Gradle 项目/构建根并重入系统启动器
 # ---------------------------------------------------------------------------
 wrapper_template_dir() { printf '%s' "${JRUN_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/jrun}/wrapper"; }
 
-# jrun init [目录]：生成最小项目 + Gradle wrapper（来自安装时下载的模板）+ 项目自己的启动器
+# jrun init [目录]：生成最小项目、根 jrun.toml 和 Gradle wrapper（来自安装模板）
 init_project() {
   local target="${1:-.}" name template
   if [[ "$target" == -* ]]; then echo "用法: jrun init [目录]" >&2; return 1; fi
   mkdir -p -- "$target"
   target="$(cd -- "$target" && pwd)"
-  if is_project_dir "$target"; then
+  if is_gradle_dir "$target"; then
     echo "jrun init: $target 已经是 Gradle 项目（存在 build.gradle(.kts)）" >&2
     return 1
   fi
@@ -251,9 +251,11 @@ ensure_root_config() {
     printf 'dev = "Main"\n'
   } > "$temp"
   mv -- "$temp" "$config"
+  CONFIG_CREATED=1
   echo "→ 已创建 $config" >&2
 }
 
+CONFIG_CREATED=0
 ensure_root_config
 
 # -m 的取值完全以构建根的 modules.properties 为准；不再按 a:b -> a/b 猜测目录
@@ -440,6 +442,7 @@ cache_fresh() {
 }
 
 FORCE_REBUILD=0
+if [[ "$CONFIG_CREATED" == "1" ]]; then FORCE_REBUILD=1; fi
 if [[ "${1:-}" == "--rebuild" || "${1:-}" == "-r" ]]; then FORCE_REBUILD=1; shift; fi
 
 if [[ "$FORCE_REBUILD" == "1" ]] || ! cache_fresh; then

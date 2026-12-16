@@ -356,6 +356,15 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
     }
 
     @Test
+    void initRefusesASettingsOnlyGradleBuild() {
+        write("settings.gradle.kts", "rootProject.name = \"container\"\n");
+
+        ProcessResult result = runBash(systemJrun(), projectDir, Map.of(), "init");
+
+        assertNotEquals(0, result.exitCode(), result.output());
+    }
+
+    @Test
     void globalInitScaffoldsAProjectThatBuildsAndRuns() throws IOException {
         Path jrun = systemJrun();
         Path wrapper = projectDir.resolve("home/.local/share/jrun/wrapper");

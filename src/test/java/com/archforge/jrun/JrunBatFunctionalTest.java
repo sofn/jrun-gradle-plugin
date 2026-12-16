@@ -27,10 +27,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @EnabledOnOs(OS.WINDOWS)
 class JrunBatFunctionalTest extends AbstractJrunTest {
 
-    private ProcessResult bat(Path dir, Map<String, String> env, String... args) {
-        List<String> command = new ArrayList<>(List.of("cmd", "/c", dir.resolve("jrun.bat").toString()));
+    private Path systemBat() {
+        try {
+            Path target = projectDir.resolve("bin/jrun.bat");
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, LauncherGenerator.render("jrun.bat")
+                    .replace("\r\n", "\n").replace("\n", "\r\n"), StandardCharsets.UTF_8);
+            return target;
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private ProcessResult bat(Path cwd, Map<String, String> env, String... args) {
+        List<String> command = new ArrayList<>(List.of("cmd", "/c", systemBat().toString()));
         command.addAll(List.of(args));
-        ProcessBuilder pb = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true);
+        ProcessBuilder pb = new ProcessBuilder(command).directory(cwd.toFile()).redirectErrorStream(true);
         pb.environment().put("JAVA_HOME", System.getProperty("java.home"));
         pb.environment().putAll(env);
         try {
@@ -46,9 +58,10 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
         }
     }
 
-    private void project(String jrunBlock) {
+    private void project(String configContent) {
         settings("bat");
-        buildScript("plugins { id 'com.archforge.jrun' }\n" + jrunBlock);
+        buildScript("plugins { id 'com.archforge.jrun' }\n");
+        config(configContent);
         write("main/Hello.java", """
                 public class Hello {
                     public static void main(String[] args) {
@@ -67,7 +80,11 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
 
     @Test
     void namedScriptsKeepArrayArgumentsAndHonourJrunOpts() {
-        project("jrun { script('greet', 'Hello') { args '--greeting=hello world' } }\n");
+        project("""
+                [scripts.greet]
+                target = "Hello"
+                args = ["--greeting=hello world"]
+                """);
 
         ProcessResult r = bat(projectDir, Map.of("JRUN_OPTS", "-Djrun.b=jrun"), "greet", "extra");
         assertEquals(0, r.exitCode(), r.output());
@@ -79,10 +96,12 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
     @Test
     void dependsOnRunsShellScriptsFirst() {
         project("""
-                jrun {
-                    script('first', 'shell:echo FIRST')
-                    script('all', 'Hello') { dependsOn 'first' }
-                }
+                [scripts.first]
+                target = "shell:echo FIRST"
+
+                [scripts.all]
+                target = "Hello"
+                depends-on = ["first"]
                 """);
 
         String out = bat(projectDir, Map.of(), "all").output();
@@ -113,7 +132,11 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
     void dashMDelegatesToTheModuleLauncher() {
         write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app'\n");
         buildScript("plugins { id 'com.archforge.jrun' }\n");
-        write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\njrun { scripts.put('dev', 'Hello.java') }\n");
+        write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
+        config("""
+                [modules.app.scripts]
+                dev = "Hello.java"
+                """);
         write("app/main/Hello.java",
                 "public class Hello { public static void main(String[] a) { System.out.println(\"APP_MODULE\"); } }\n");
         runner("jrunInit").build();
@@ -124,19 +147,22 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
     }
 
     @Test
-    void dashMRefreshesTheModuleMapWhenTheTargetLauncherIsMissing() throws IOException {
+    void dashMRefreshesTheModuleMapWhenItIsMissing() throws IOException {
         write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app'\n"
                 + "project(':app').projectDir = file('services/app')\n");
         buildScript("plugins { id 'com.archforge.jrun' }\n");
-        write("services/app/build.gradle",
-                "plugins { id 'com.archforge.jrun' }\njrun { scripts.put('dev', 'Hello.java') }\n");
+        write("services/app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
+        config("""
+                [modules.app.scripts]
+                dev = "Hello.java"
+                """);
         write("services/app/main/Hello.java",
                 "public class Hello { public static void main(String[] a) { System.out.println(\"APP_MODULE\"); } }\n");
         runner("jrunInit").build();
         Files.delete(projectDir.resolve("build/jrun/modules.properties"));
         write("gradlew.bat", "@echo off\r\n"
                 + "echo %* >> \"%~dp0gradle-calls.log\"\r\n"
-                + "echo %* | findstr /c:\":jrunInit\" >nul\r\n"
+                + "echo %* | findstr /c:\"jrunInit\" >nul\r\n"
                 + "if errorlevel 1 exit /b 0\r\n"
                 + "if not exist \"%~dp0build\\jrun\" mkdir \"%~dp0build\\jrun\"\r\n"
                 + "(echo :app=services/app) > \"%~dp0build\\jrun\\modules.properties\"\r\n"
@@ -147,7 +173,7 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
 
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.output().contains("APP_MODULE"), r.output());
-        assertTrue(read("gradle-calls.log").contains(":jrunInit"), read("gradle-calls.log"));
+        assertTrue(read("gradle-calls.log").contains("jrunInit"), read("gradle-calls.log"));
     }
 
     /** CMD 不逐文件重算 sources；有 project 依赖时，.java 源码模式也必须先刷新依赖 jar。 */
@@ -171,6 +197,89 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
         assertTrue(read("gradle-calls.log").contains("jrunInit"), read("gradle-calls.log"));
     }
 
+
+    @Test
+    void globalBatRunsAProjectWithoutAnyProjectLocalLauncher() {
+        project("");
+        assertFalse(exists("jrun.bat"), "the plugin must not generate a project launcher by default");
+
+        ProcessResult r = bat(projectDir, Map.of(), "Hello");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("HELLO"), r.output());
+    }
+
+    @Test
+    void firstGlobalRunCreatesTheMinimalRootToml() {
+        settings("auto-config");
+        minimalBuild();
+        write("main/Hello.java",
+                "public class Hello { public static void main(String[] a) { System.out.println(\"HELLO\"); } }\n");
+        write("gradlew.bat", "@echo off\r\n"
+                + "if not exist build\\jrun\\win mkdir build\\jrun\\win\r\n"
+                + "(echo --class-path) > build\\jrun\\win\\class.args\r\n"
+                + "(echo \"\") >> build\\jrun\\win\\class.args\r\n"
+                + "(echo --class-path) > build\\jrun\\win\\source.args\r\n"
+                + "(echo \"\") >> build\\jrun\\win\\source.args\r\n"
+                + "(echo --source) >> build\\jrun\\win\\source.args\r\n"
+                + "(echo 17) >> build\\jrun\\win\\source.args\r\n"
+                + "type nul > build\\jrun\\win\\input-roots\r\n"
+                + "exit /b 0\r\n");
+
+        ProcessResult r = bat(projectDir, Map.of(), "Hello.java");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("HELLO"), r.output());
+        assertTrue(read("jrun.toml").contains("main = \"Main\""), read("jrun.toml"));
+    }
+
+    @Test
+    void dashMWorksFromAContainerRootWithCustomModuleDirs() {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'services:app'\n"
+                + "project(':services:app').projectDir = file('custom/app')\n");
+        write("services/.keep", "");
+        write("custom/app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
+        write("custom/app/main/App.java",
+                "public class App { public static void main(String[] a) { System.out.println(\"APP_MODULE\"); } }\n");
+        config("""
+                [modules."services:app".scripts]
+                dev = "App"
+                """);
+        runner("jrunInit").build();
+
+        ProcessResult r = bat(projectDir, Map.of(), "-m", "services:app", "dev");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("APP_MODULE"), r.output());
+    }
+
+    @Test
+    void directModuleExecutionUsesTheModuleSectionOfRootToml() {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app'\n");
+        write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
+        write("app/main/Hello.java",
+                "public class Hello { public static void main(String[] a) { System.out.println(\"MODULE_DIRECT\"); } }\n");
+        config("""
+                [modules.app.scripts]
+                dev = "Hello"
+                """);
+        runner("jrunInit").build();
+
+        ProcessResult r = bat(projectDir.resolve("app"), Map.of(), "dev");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("MODULE_DIRECT"), r.output());
+    }
+
+    @Test
+    void initRefusesASettingsOnlyGradleBuild() {
+        write("settings.gradle", "rootProject.name = 'container'\n");
+
+        ProcessResult r = bat(projectDir, Map.of(), "init");
+
+        assertNotEquals(0, r.exitCode(), r.output());
+    }
+
     @Test
     void theGlobalLauncherPrintsItsVersionAndScaffolds() throws IOException {
         Path bin = Files.createDirectories(projectDir.resolve("bin"));
@@ -182,7 +291,8 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
                 projectDir.resolve("demo").toString());
         assertEquals(0, init.exitCode(), init.output());
         assertTrue(read("demo/build.gradle.kts").contains("version \"" + JrunVersion.get() + "\""));
-        assertTrue(exists("demo/main/Main.java") && exists("demo/jrun.bat"));
+        assertTrue(exists("demo/main/Main.java") && exists("demo/jrun.toml"));
+        assertFalse(exists("demo/jrun.bat"));
         assertFalse(read("demo/main/Main.java").isBlank());
     }
 }
