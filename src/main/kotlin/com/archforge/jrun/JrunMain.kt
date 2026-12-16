@@ -10,7 +10,7 @@ import org.gradle.api.tasks.SourceSetContainer
  *
  * 这是**在 build.gradle.kts 里写 `tasks.register`** 的场景下用的：IDEA 会为这种
  * 字面写出的 `tasks.register(...)` 调用显示 gutter 运行图标（点击即可运行），
- * 而插件 DSL（`jrun { script(...) }`）里的调用 IDEA 不认识，不会有图标。
+ * `jrun.toml` 里的 script 声明 IDEA 不认识，不会有图标。
  *
  * 用法：
  * ```kotlin

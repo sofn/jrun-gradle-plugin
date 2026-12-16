@@ -25,7 +25,7 @@ jrun - run Java like uv / cargo / npm scripts
   jrun -m <module> <command>         run a command in a sub-module
   jrun build|test|clean|classes      shortcut for the Gradle task
   jrun --rebuild <target>            refresh the runtime cache first
-  jrun init                          (inside a project) refresh the runtime cache
+  jrun prepare                       refresh the runtime cache
   jrun --version | --help
 
   JVM options: JAVA_OPTS, then JRUN_OPTS (the later one wins)
@@ -310,7 +310,7 @@ find_java
 JVM_OPTS=()
 read -r -a JVM_OPTS <<< "${JAVA_OPTS:-} ${JRUN_OPTS:-}"
 
-# ./jrun add：先改写，再在新一轮构建里解析依赖并刷新缓存；任何一步失败都恢复原文件（对标 uv add）
+# jrun add：先改写，再在新一轮构建里解析依赖并刷新缓存；任何一步失败都恢复原文件（对标 uv add）
 add_dependencies() {
   local cfg="implementation" build_file backup
   local -a deps=()
@@ -325,7 +325,7 @@ add_dependencies() {
     shift
   done
   if [[ ${#deps[@]} -eq 0 || -z "$cfg" ]]; then
-    echo "用法: ./jrun add [--test | --config <配置名>] <group:artifact[:version]>..." >&2
+    echo "用法: jrun add [--test | --config <配置名>] <group:artifact[:version]>..." >&2
     return 1
   fi
   build_file="build.gradle.kts"

@@ -16,7 +16,7 @@ import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.UntrackedTask;
 import org.gradle.api.tasks.options.Option;
 
-/** {@code ./jrun add} 的改写步骤：把坐标写进构建脚本的顶层 dependencies 块。 */
+/** {@code jrun add} 的改写步骤：把坐标写进构建脚本的顶层 dependencies 块。 */
 @UntrackedTask(because = "edits the build script in place")
 public abstract class JrunAddTask extends DefaultTask {
 
@@ -36,7 +36,7 @@ public abstract class JrunAddTask extends DefaultTask {
         List<String> coordinates = getDependencies().get();
         if (coordinates.isEmpty()) {
             throw new InvalidUserDataException(
-                    "Usage: ./jrun add [--test | --config <name>] <group:artifact[:version]>...");
+                    "Usage: jrun add [--test | --config <name>] <group:artifact[:version]>...");
         }
         Path file = getBuildFile().get().getAsFile().toPath();
         boolean kotlinDsl = file.getFileName().toString().endsWith(".kts");

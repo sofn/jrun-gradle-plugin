@@ -1,44 +1,43 @@
 # jrun
 
-**让 Java 项目像 uv / cargo / npm 一样顺手**：源码放扁平的 `main/`、`test/`，自动生成 `./jrun` 启动器，
-支持 npm 风格的 scripts，底层就是普通的 Gradle。
+**像 uv / cargo / npm 一样运行 Java**——扁平的 `main/` + `test/` 源码目录、快速的系统 `jrun` 命令，
+以及根目录一份 `jrun.toml` 里的 npm 风格 scripts，底层仍然是普通 Gradle。
 
 ```kotlin
 plugins { id("com.archforge.jrun") version "0.2.0" }
 ```
 
-[English](README.md) · [与 Jbang / gradlew run 对比](docs/comparison.zh-CN.md)
+[English](README.md) · [使用文档](docs/usage.zh-CN.md) · [jrun、Jbang 与 gradlew run 对比](docs/comparison.zh-CN.md)
 
-### 安装 `jrun` 命令
+## 安装并运行
 
 ```bash
-# Linux / macOS（x86_64 与 arm64）
+# Linux / macOS (x86_64 and arm64)
 curl -fsSL https://github.com/sofn/jrun-gradle-plugin/releases/latest/download/install.sh | sh
 ```
 
 ```powershell
-# Windows（PowerShell）
+# Windows (PowerShell)
 powershell -ExecutionPolicy ByPass -c "irm https://github.com/sofn/jrun-gradle-plugin/releases/latest/download/install.ps1 | iex"
 ```
 
 ```bash
-jrun init my-app && cd my-app && ./jrun          # Hello from jrun
-./jrun add com.google.code.gson:gson:2.11.0        # 改写 build.gradle.kts、解析校验，失败自动回滚
+jrun init my-app && cd my-app && jrun       # Hello from jrun
+jrun add com.google.code.gson:gson:2.11.0   # edits build.gradle.kts, resolves, rolls back on failure
 ```
 
-> 插件还没有发布到 Gradle Plugin Portal。在那之前，`jrun init` 生成的项目和上面的一行接入都需要
-> 用 composite build 引用插件源码，见[发布前的用法](#发布前的用法)。
+> 插件还没有发布到 Gradle Plugin Portal。在此之前，`jrun init` 和上面的片段需要
+> [Portal 发布前使用](#portal-发布前使用) 中说明的 composite build。
 
----
+## 为什么
 
-## 特点
-
-- 源码放 `main/`、测试放 `test/`，不用 `src/main/java`。
-- 自动生成 `./jrun`（POSIX）和 `jrun.bat`（Windows），与 `gradlew` / `gradlew.bat` 一一对应。
-- `package.json` 风格的 scripts：`./jrun dev`，支持数组参数、`shell:` 命令和 `dependsOn`。
-- 单文件即写即跑（像 Jbang，`./jrun Hello.java`），但**依赖不进源码**，统一写在 `dependencies { }`。
-- 没有改动时 `./jrun` 完全不启动 Gradle，直接执行 `java @argfile`。
-- 每个 script 自动生成 Gradle 任务和 IntelliJ 运行配置。
+- 源码放在 `main/` 和 `test/`——不再需要 `src/main/java`。
+- 安装后的 `jrun` / `jrun.bat` 可以在项目根目录或任意模块目录使用；默认不会在项目根目录生成启动器。
+- `package.json` 风格 scripts 写在 `jrun.toml`，支持数组参数、`shell:` 命令和 `depends-on`。
+- 单文件可以像 Jbang 一样直接运行（`jrun Hello.java`），但**依赖仍然写在 `dependencies { }`**，
+  不写进源码。
+- 没有任何变化时，`jrun` 完全不启动 Gradle：直接执行 `java @argfile`。
+- 每个 script 都会生成 Gradle task 和 IntelliJ 运行配置。
 
 ## 快速开始
 
@@ -47,232 +46,201 @@ jrun init my-app && cd my-app && ./jrun          # Hello from jrun
 ```kotlin
 plugins {
     id("com.archforge.jrun") version "0.2.0"
-    id("org.springframework.boot") version "4.1.2"   // 需要时再加
+    id("org.springframework.boot") version "4.1.2"   // only if you need it
 }
 
-// 不需要写 repositories { }：项目一个仓库都没配时，插件会自动补 mavenCentral()（你自己配了就不动）
+// No repositories { } needed: when the project declares none, the plugin adds mavenCentral()
+// (it never touches repositories you configured yourself).
 
 dependencies {
-    // 依赖写在这里，而不是 Java 源码里（这是与 Jbang //DEPS 的关键区别）
     implementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.2"))
     implementation("org.springframework.boot:spring-boot-starter-web")
 }
-
-jrun {
-    mainClass = "com.example.demo.HelloApplication"   // ./jrun 不带参数时运行它
-    script("hello", "Hello.java")
-    script("dev", "com.example.demo.HelloApplication")
-    script("api", "com.example.demo.HelloApplication") {
-        args("--server.port=8080", "--greeting=hello world")   // 一个元素就是一个参数
-        dependsOn("codegen")
-    }
-    script("codegen", "shell:./tools/gen.sh")
-    script("verify", "gradle:build")
-}
 ```
 
-`sourceSets`、UTF-8 编译、JUnit Platform、测试日志都由插件接管，不用重复配置。
+`jrun.toml`
 
-## 目录约定
+```toml
+main = "com.example.demo.HelloApplication"
 
+[scripts]
+dev = "com.example.demo.HelloApplication"
+codegen = "shell:./tools/gen.sh"
+verify = "gradle:build"
+
+[scripts.api]
+target = "com.example.demo.HelloApplication"
+args = ["--server.port=8080", "--greeting=hello world"]
+depends-on = ["codegen"]
 ```
+
+插件会自动配置 `sourceSets`、UTF-8 编译、JUnit Platform 和测试日志。
+
+## 项目目录
+
+```text
 your-project/
+├── settings.gradle.kts
 ├── build.gradle.kts
-├── jrun                 ← 生成（POSIX）
-├── jrun.bat             ← 生成（Windows）
-├── main/                ← 主源码根
-│   ├── Hello.java              （默认包，直接放根下）
-│   └── com/example/demo/       （有包名的按目录结构放）
-├── test/                ← 测试源码根
-└── resources/           ← 主资源根（可选）
+├── jrun.toml            ← user-edited runtime configuration
+├── main/                ← main sources
+│   ├── Hello.java              (default package at the root)
+│   └── com/example/demo/       (packages as directories)
+├── test/                ← test sources
+├── resources/           ← main resources (optional)
+└── build/jrun/          ← generated runtime cache
 ```
 
-`main/` 与 `test/` 直接作为 source root，所以**包名必须与子目录一致**：
+`main/` 和 `test/` 是源码根目录，因此**包名必须匹配目录**：
 `main/com/example/demo/App.java` ⇔ `package com.example.demo;`。
 
-## scripts
+## Scripts
 
-目标有四种形态：
+目标有四种形式：
 
 | 目标 | 含义 |
 | --- | --- |
-| `Xxx.java` / `Xxx.kt` / `Xxx.groovy` | 源文件（Java 走单文件源码模式，其他语言先编译） |
-| `a.b.C` 或 `C` | 运行时 classpath 上的主类（默认包也支持） |
-| `gradle:任务 [参数]` | 调用 Gradle 任务 |
-| `shell:命令` | 在项目根目录执行命令（`sh -c`；Windows 上是 `cmd /c`），额外参数变成 `$1…` |
+| `Xxx.java` / `Xxx.kt` / `Xxx.groovy` / `Xxx.scala` | 源码文件（Java 用单文件源码模式，其他语言先编译） |
+| `a.b.C` 或 `C` | 运行时 classpath 上的 main class（默认包也可以） |
+| `gradle:task [args]` | 运行 Gradle task |
+| `shell:command` | 在项目根目录执行命令（`sh -c`；Windows 上是 `cmd /c`），额外参数变成 `$1…` |
 
-三种声明方式：
+字符串 script 保留简单的空白拆分行为。表形式 script 原样保留数组参数，并支持 `depends-on`：
 
-| 写法 | `./jrun` | Gradle 任务 + `.run` 配置 | 数组参数 / `dependsOn` | IDEA 绿色三角 |
-| --- | --- | --- | --- | --- |
-| `scripts.put("api", "com.example.App --x=1")` / `script("api", "…")` | ✅ | ✅ | ❌（按空格分词） | ❌ |
-| `script("api", "com.example.App") { args(…); dependsOn(…) }` | ✅ | ✅ | ✅ | ❌ |
-| `tasks.register<JavaExec>("api") { jrunMain("com.example.App") }` | ❌ | ✅ | 用 `args()` | ✅ |
+```toml
+[scripts.hello]
+target = "Hello.java"
+args = ["hello world", "say \"hi\""]
+depends-on = ["codegen"]
+```
 
-- 块写法在 Kotlin 构建脚本顶层也能用（`import com.archforge.jrun.script`），Groovy 里用闭包。
-- `dependsOn` 的 script 按声明顺序先执行，任何一个失败就中止。引用不存在的 script 或者成环（`a -> b -> a`）
-  在配置阶段直接报错。`shell:` 型 script 会生成 `Exec` 任务，所以 `./gradlew jrunApi` 也会先跑依赖。
-- `args(...)` 只用于 Java 目标；`shell:` / `gradle:` 的参数直接写在命令里。
-- IDEA 只给字面写出的 `tasks.register(...)` 加 gutter 图标，`jrunMain` 就是为这种写法准备的。
+`depends-on` scripts 会按声明顺序先执行；第一个失败会停止整条链。未知 script 和循环依赖会在配置阶段报错。
+`args` 只对 Java 目标有效；`shell:` / `gradle:` 目标的参数直接写进命令本身。
+`jrunMain("com.example.App")` 仍然可用于手写的 `JavaExec` task。
 
 ## 命令行
 
 | 命令 | 作用 |
 | --- | --- |
-| `jrun init [目录]` | 新建项目：`settings.gradle.kts`、`build.gradle.kts`、`main/Main.java`、`.gitignore`、Gradle wrapper 和 `./jrun` |
-| `./jrun` | 运行 `jrun { mainClass }` |
-| `./jrun Hello.java [参数]` | 单文件源码模式（依次在当前目录、项目根、`main/` 下查找） |
-| `./jrun a.b.C [参数]` | classpath 模式（Spring Boot、Quarkus、Micronaut 等） |
-| `./jrun <script> [参数]` | 运行 script，额外参数追加在最后 |
-| `./jrun add [--test \| --config <配置名>] <group:artifact[:version]>...` | 添加依赖、解析校验，失败回滚；已有同一个 `group:artifact` 时原地升级版本 |
-| `./jrun -m <模块> <命令>` | 在子模块里执行命令（多模块构建） |
-| `./jrun build \| test \| clean \| classes \| jar \| check` | 对应的 Gradle 任务 |
-| `./jrun --rebuild <目标>` | 先刷新运行缓存再运行 |
-| `./jrun init` | 在项目里执行时：刷新运行缓存（`gradle jrunInit`） |
-| `./jrun --version` | 打印启动器版本 |
+| `jrun init [dir]` | 创建项目：`settings.gradle.kts`、`build.gradle.kts`、`jrun.toml`、`main/Main.java`、`.gitignore` 和 Gradle wrapper |
+| `jrun` | 运行 `jrun.toml` 里的 `main` |
+| `jrun Hello.java [args]` | 单文件源码模式（从当前目录、项目根目录或 `main/` 解析） |
+| `jrun a.b.C [args]` | classpath 模式——Spring Boot、Quarkus、Micronaut 等 |
+| `jrun <script> [args]` | 运行 script；额外参数追加在后面 |
+| `jrun add [--test \| --config <name>] <group:artifact[:version]>...` | 添加依赖并解析，失败自动回滚；已有 `group:artifact` 会原地升级 |
+| `jrun -m <module> <command>` | 在子模块中运行命令（多模块构建） |
+| `jrun build \| test \| clean \| classes \| jar \| check` | 对应的 Gradle task |
+| `jrun --rebuild <target>` | 先刷新运行缓存 |
+| `jrun prepare` | 刷新运行缓存（`gradle jrunInit`） |
+| `jrun --version` | 打印系统启动器版本 |
 
-全局的 `jrun`（安装在 `~/.local/bin`）自己处理 `init`，其他命令交给最近项目自己的 `./jrun` 执行。
-这样每个项目都固定自己的启动器版本，思路和 `gradlew` 一样。
+系统命令会找到最近的执行项目和最近的 Gradle 构建根目录，然后带着这两个目录重入同一个已安装实现。
+它不会委托给项目内启动器副本。
 
-## `./jrun` 为什么快
+## `jrun` 为什么快
 
-`jrunInit` 把启动器需要的东西都写到 `build/jrun/`：
+`jrunInit` 会把启动器需要的一切写进 `build/jrun/`：
 
-- `<平台>/class.args`、`source.args`：带完整 classpath 的 `java @argfile`（不受命令行长度限制，也没有引号问题）。
-- `<平台>/inputs.sha256`：`build.gradle(.kts)`、`settings.gradle(.kts)`、`gradle.properties`、
-  `gradle/libs.versions.toml` 的内容哈希；子模块还包含构建根目录的这些文件。
-- `<平台>/sources.sha256`：`main/`、`resources/` 下全部文件的内容哈希。
-- 多模块时，两份清单还覆盖运行时 classpath 上的其他模块（它们的构建文件和源码目录），`jrunInit` 也会先把这些模块的
-  jar 构建出来。
+- `<platform>/class.args` 和 `source.args`——带完整 classpath 的 `java @argfile`（没有命令行长度限制，也没有 quoting 问题）。
+- `<platform>/inputs.sha256`——`jrun.toml`、`build.gradle(.kts)`、`settings.gradle(.kts)`、
+  `gradle.properties` 和 `gradle/libs.versions.toml` 的内容哈希；子模块也会包含构建根目录的文件。
+- `<platform>/sources.sha256`——`main/` 和 `resources/` 全部内容的内容哈希。
+- 多模块构建中，两份清单还会覆盖运行时 classpath 上的其他项目（它们的构建文件和源码目录），并且
+  `jrunInit` 会先构建这些模块的 jar。
 
-启动器重新计算哈希，只有内容变了才调用 Gradle。内容哈希能发现 mtime 发现不了的情况：删除或改名的文件、
-时间戳被回退的文件（解压、`cp -p`）、版本目录的修改。
+启动器会重新计算或验证哈希，只有内容变化时才调用 Gradle。内容哈希能发现 mtime 漏掉的变化：删除或重命名文件、
+恢复成更旧时间戳的文件、版本目录修改以及 `jrun.toml` 修改。
 
-## shebang 脚本与 JVM 参数
+## 多模块构建
 
-```java
-#!/usr/bin/env -S ./jrun
-public class Hello {
-    public static void main(String[] args) { System.out.println("hi " + String.join(" ", args)); }
-}
-```
-
-`chmod +x hello.java && ./hello.java world`。安装了全局命令后，写成 `#!/usr/bin/env -S jrun` 可以在任意
-目录执行。shebang 文件要放在 **`main/` 之外**：javac 不认 `#!`，Gradle 编译不了它（启动器会把它复制成
-无扩展名的副本交给 JDK，JDK 对这种文件会跳过首行）。
-
-JVM 参数依次取 `JAVA_OPTS`、`JRUN_OPTS`（后者优先）：
-`JRUN_OPTS="-Xmx512m -Dspring.profiles.active=dev" ./jrun dev`。
-
-## 多模块
-
-根项目和需要运行的模块都应用插件：
+支持标准 Gradle 多模块构建，包括只有 settings 的容器根、嵌套项目路径和自定义项目目录：
 
 ```kotlin
 // settings.gradle.kts
-include("app", "lib")
+include("services:api")
+project(":services:api").projectDir = file("custom/api")
+```
+
+```toml
+# jrun.toml at the build root
+[modules."services:api"]
+main = "com.example.api.ApiApp"
+
+[modules."services:api".scripts]
+dev = "com.example.api.ApiApp"
 ```
 
 ```bash
-./jrun -m app dev        # 在根目录
-cd app && ./jrun dev     # 或者进入模块
+jrun -m services:api dev   # from the root, even if the root is only a container
+cd custom/api && jrun dev  # or inside the module
 ```
 
-每个模块有自己的启动器，会向上找到根目录的 `gradlew`。根项目写出 `build/jrun/modules.properties`
-（项目路径与名字 → 目录）；查不到时 `-m a:b` 按约定对应目录 `a/b`。新克隆里如果还没有映射或模块启动器，
-`-m` 会先通过根项目的 `:jrunInit` 生成。模块可以依赖普通的 `java-library` 项目
-（`implementation(project(":lib"))`），改了 `lib` 之后下一次运行会自动重新构建。
+根目录 `build/jrun/modules.properties` 映射是唯一权威来源；jrun 不会按项目路径猜模块目录。
+如果映射缺失，`-m` 会先在构建根目录通过不带路径的 `jrunInit` 刷新一次。模块可以依赖普通 `java-library`
+项目：依赖模块修改后，下一次运行会触发重建。
 
-## IDEA 集成
+## IDE 集成
 
-- **Gradle 工具窗口**：`jrun` 分组下有 `jrunInit` 和每个 script 对应的 `jrun<Name>` 任务。
-- **运行配置下拉框**：`.run/jrun - <name>.run.xml`（Gradle 类型，classpath 总是由 Gradle 解析）。
-  如果 IDEA 的 *Application* 配置报 `NoClassDefFoundError`，说明 IDE 没同步 Gradle 依赖，
-  点 **Reload All Gradle Projects**，或者改用生成的配置。
+- **Gradle 工具窗口**：`jrun` 分组列出 `jrunInit`，以及每个 script 对应的 `jrun<Name>` task。
+- **运行配置下拉框**：`.run/jrun - <name>.run.xml`（Gradle 类型，因此 classpath 始终来自 Gradle）。
+  如果 IDEA 的 *Application* 配置出现 `NoClassDefFoundError`，说明 IDE 还没有同步 Gradle 依赖——
+  使用 **Reload All Gradle Projects** 或生成的运行配置。
 
-## 生成物
+## 生成和用户编辑的文件
 
 | 文件 | 位置 | 说明 |
 | --- | --- | --- |
-| `jrun`、`jrun.bat` | 项目根 | 启动器（bash 为 LF；cmd 为 CRLF + 纯 ASCII） |
-| `.run/jrun - <name>.run.xml` | 项目根 | IntelliJ 运行配置 |
-| `build/jrun/{win,unix}/class.args`、`source.args` | build 下 | 带 classpath 的 `java @argfile`（按平台分目录：Windows 与 WSL 可能共用 `build/`） |
-| `build/jrun/{win,unix}/inputs.sha256`、`sources.sha256` | build 下 | 运行缓存的内容指纹 |
-| `build/jrun/{win,unix}/input-roots`、`source-roots` | build 下 | 用来发现依赖模块后续新增构建输入和源码的目录 |
-| `build/jrun/scripts/<name>.properties`、`<name>.args` | build 下 | 每个 script 的元数据（kind / target / deps、Java 固定参数） |
-| `build/jrun/scripts.properties` | build 下 | `./jrun --help` 展示的 script 一览 |
-| `build/jrun/modules.properties` | 根项目 build 下 | `-m` 用的模块映射 |
+| `jrun.toml` | 构建根目录 | 用户编辑的配置输入；应当提交 |
+| `.run/jrun - <name>.run.xml` | 项目根目录 | 生成的 IntelliJ 运行配置 |
+| `build/jrun/{win,unix}/class.args`、`source.args` | build | 生成的 `java @argfile` 元数据（按平台区分：Windows 和 WSL 可共享 `build/`） |
+| `build/jrun/{win,unix}/inputs.sha256`、`sources.sha256` | build | 运行缓存的内容指纹 |
+| `build/jrun/{win,unix}/input-roots`、`source-roots` | build | 后续新增输入和源码时需要扫描的 project 依赖目录 |
+| `build/jrun/scripts/<name>.properties`、`<name>.args` | build | 每个 script 的元数据（kind/target/deps、固定 Java 参数） |
+| `build/jrun/scripts.properties` | build | `jrun --help` 的 script 概览 |
+| `build/jrun/modules.properties` | 根 build | `-m` 的模块映射 |
+| `jrun`、`jrun.bat` | 项目根目录 | 只有 `launchers` 显式请求时才生成；绝不自动删除 |
 
-`build/` 下的文件都由 `jrunInit` 生成，`clean` 之后下一次 `./jrun` 会自动重建。
+`build/` 里的内容都会由 `jrunInit` 重建；`clean` 后下一次 `jrun` 会重新生成。
 
-## 配置项
+## 配置概览
 
-| 配置 | 默认值 | 说明 |
+| TOML 设置 | 默认值 | 含义 |
 | --- | --- | --- |
-| `mainClass` | 无 | `./jrun` 不带参数时运行它 |
-| `scripts`（`MapProperty`）/ `script(name, target)` | 空 | 字符串写法的 script |
-| `script(name, target) { args(); dependsOn() }` | – | 块写法的 script |
-| `launchers` | `["bash", "cmd"]` | 生成哪些启动器，移除的会被删除。PowerShell 可以直接执行 `jrun.bat`，所以没有 `.ps1` 启动器 |
-| `generateIntellijRuns` | `true` | 生成 `.run/*.run.xml` |
-| `taskPrefix` | `"jrun"` | 生成任务名的前缀；置空则任务名等于 script 名 |
+| `main` | – | 不带参数执行 `jrun` 时运行的目标 |
+| `[scripts]` | 空 | 字符串 scripts |
+| `[scripts.<name>]` | – | 带 `target`、`args`、`depends-on` 的表形式 scripts |
+| `launchers` | 缺省 | 可选兼容逃生门；生成项目内 `bash` 和/或 `cmd` 启动器 |
+| `generate-intellij-runs` | `true` | 生成 `.run/*.run.xml` |
+| `task-prefix` | `"jrun"` | 生成 task 的前缀；为空时 task 名与 script 名相同 |
+| `[modules.<path>]` | 空 | 构建根目录里的按模块配置 |
+
+完整 schema、迁移表和多模块示例见 [docs/usage.zh-CN.md](docs/usage.zh-CN.md)。
 
 ## 兼容性
 
 | 组合 | 状态 |
 | --- | --- |
-| Gradle 9.8.2 + JDK 25 / 21 | ✅ 实测 |
-| Gradle 8.14.3 + JDK 21 | ✅ 实测（CI 每周跑兼容性矩阵） |
-| Gradle < 8.14 | ⚠️ 未实测，插件会打印警告 |
+| Gradle 9.8.2 + JDK 25 / 21 | ✅ 已测试 |
+| Gradle 8.14.3 + JDK 21 | ✅ 已测试（每周 CI matrix） |
+| Gradle < 8.14 | ⚠️ 未测试，插件会打印警告 |
 | Linux、macOS（x86_64 / arm64）、Windows（CMD、PowerShell、Git Bash）、WSL | ✅ |
 
-插件没有运行时依赖（Kotlin 标准库是 `compileOnly`），按 Java 17 编译。
-
-## 实现要点（踩过的坑）
-
-1. **classpath 太长**：Spring Boot 运行时 classpath 约 6 KB，超过 Windows 命令行
-   8191 字符上限。改用 Java 的 `@argfile`。
-2. **argfile 里反斜杠是转义符**：`D:\idea\...` 会被吞成 `D:idea\...`，
-   必须写成 `\\`。诡异之处：单文件模式不依赖 classpath，所以直到跑 Spring Boot
-   才暴露成 `ClassNotFoundException`。
-3. **CMD 的 `%1` 在解析期展开**：`--server.port=8080` 会被拆成
-   `--server.port 8080`，参数静默丢失。改用 `for /f` 拆词 + 延迟展开变量中转；
-   script 的固定参数则整体写进 `@argfile`，交给 java 自己解析。
-4. **CMD 对 LF 换行的 `.bat` 解析 goto/label 会出错**，且中文在 GBK 代码页下乱码：
-   生成的 `.bat` 一律 CRLF + 纯 ASCII（插件里加了非 ASCII 告警）。
-5. **Groovy joint compilation 会重复编译 `.java`**：与 java 源集产物重复，
-   jar 打包报 duplicate entry。groovy 源集已 `exclude("**/*.java")`。
-6. **Kotlin 顶层 main 编译成 `<File>Kt`**：`Main.kt` → `MainKt`，
-   但 `object Main` → `Main`。脚本用「编译产物是否存在」判定，比猜后缀可靠。
-7. **PATH 上的 `java` 可能是坏 shim**（如 Oracle javapath 指向已卸载的 JDK）：
-   脚本会对每个候选实际执行 `java -version` 校验，并回写 `JAVA_HOME` 给 Gradle。
-8. **PowerShell 启动器已移除**：早期维护过 `.ps1`，踩到 PS 5.1 必须带 UTF-8 BOM、
-   且 `$ErrorActionPreference='Stop'` 会让 `java -version` 的 stderr 变成终止性错误。
-   最终判定不值得——PowerShell 直接执行 `jrun.bat` 即可。配置里写 `powershell`
-   只会得到一条警告。
-9. **`find -newer` 的覆盖盲区**：删除文件、mtime 回退、版本目录变化都发现不了。
-   改为内容哈希清单（见「`./jrun` 为什么快」）。
-10. **gradlew 在 git 里会丢可执行位**：启动器统一用 `sh gradlew` 调用，多模块时向上查找根目录的 gradlew。
-
-### WSL / 双平台
-
-1. WSL 里必须有**原生 Linux JDK**。若 `command -v java` 指向 `/mnt/c/...` 的
-   `java.exe`，它能启动但读不了 `/mnt/d/...`，报 `could not open ...source.args`。
-2. 两侧 argfile 分别在 `build/jrun/win/` 与 `build/jrun/unix/`，互不干扰。
-3. 不想装 JDK 就直接在 Windows 侧用 `jrun.bat` 或 Git Bash 的 `./jrun`。
+插件按 Java 17 编译，并使用很小的 tomlj parser 依赖读取 `jrun.toml`。
 
 ## 已知限制
 
-- `args(...)` 只用于 Java 目标。
-- Windows 下，`shell:` 命令里的 `!` 会被 CMD 的延迟展开吞掉。
-- `jrun.bat` 能发现已登记的构建输入的内容变化，但发现不了新增的构建文件，新增后执行一次 `jrun --rebuild`；
-  classpath 模式下它每次运行前都会调用 `gradlew jrunInit`（增量构建），源码因此保持最新。
-- shebang 脚本不能放在 `main/` 里（见上文）。
-- `jrunInit`、`jrunAdd`、`jrunResolve` 暂不兼容 configuration cache。
-- 用 `scripts.put` 写的字符串 script 按空格分词；参数里有空格时用块写法。
+- `args` 只对 Java 目标有效。
+- Windows 上，`shell:` 命令里的 `!` 会被 CMD delayed expansion 吞掉。
+- `jrun.bat` 能发现已记录构建输入的内容变化，但不能发现所有新建构建文件——新增这类文件后请用
+  `jrun --rebuild`。class 模式每次运行前都会调用 `gradlew jrunInit`（增量），因此源码能保持新鲜。
+- shebang 脚本不能放在 `main/`；请在源码根目录外使用 `#!/usr/bin/env -S jrun`。
+- `jrunInit`、`jrunAdd`、`jrunResolve` 目前还不兼容 configuration cache。
+- 字符串 script 的参数按空白拆分——带空格参数请使用表形式。
+- 运行行为跟随系统安装版本。旧的项目内启动器版本固定模型已经移除。
 
-## 发布前的用法
+## Portal 发布前使用
 
-用 composite build 引用本仓库的源码：
+使用指向本仓库 checkout 的 composite build：
 
 ```kotlin
 // settings.gradle.kts
@@ -281,36 +249,35 @@ pluginManagement {
 }
 ```
 
-`JRUN_PLUGIN_DIR=../jrun-gradle-plugin jrun init demo` 会自动写好这一段。不推荐用 `mavenLocal()`：
-它的实际路径来自 `~/.m2/settings.xml`，IntelliJ 的 Gradle 集成常常解析不到
+`JRUN_PLUGIN_DIR=../jrun-gradle-plugin jrun init demo` 会自动写入这段配置。不要为此使用 `mavenLocal()`：
+它的位置来自 `~/.m2/settings.xml`，IntelliJ 的 Gradle sync 经常解析不到
 （`Plugin [id: 'com.archforge.jrun'] was not found`）。
 
 ## 开发
 
 ```bash
-./gradlew build              # 编译 + 全部测试 + validatePlugins
+./gradlew build              # compile, all tests, validatePlugins
 ./gradlew test --tests '*JrunLauncherFunctionalTest*'
-./gradlew jrunDist           # GitHub Release 资产，输出到 build/dist
+./gradlew jrunDist           # GitHub release assets in build/dist
 ```
 
 | 测试类 | 类型 | 覆盖 |
 | --- | --- | --- |
-| `ScriptResolverTest`（11） | 单元 | script 类型、字符串分词、数组参数、dependsOn 校验与成环、名称 |
-| `BuildFileEditorTest`（10） | 单元 | `jrun add` 的改写：KTS / Groovy、嵌套块、字符串与注释、升级、CRLF、防注入 |
-| `InputsFingerprintTest`（5） | 单元 | 指纹格式、顺序、构建根目录文件、project 依赖 |
-| `JrunVersionTest`（1） | 单元 | 版本资源 |
-| `JrunPluginFunctionalTest`（25） | TestKit | 目录、启动器、argfile、任务、IDEA 配置、与 Kotlin / Groovy / Spring Boot 共存 |
-| `JrunScriptsDslFunctionalTest`（4） | TestKit | 块写法元数据、Gradle 任务依赖、成环报错 |
-| `JrunCliFunctionalTest`（3） | TestKit | `jrunAdd`、`jrunResolve`、模块映射 |
-| `JrunScriptFunctionalTest`（4） | bash | 单文件模式、参数透传 |
-| `JrunLauncherFunctionalTest`（20） | bash | 缓存失效、JVM 参数、shebang、scripts、`add`、`init`、委托、`-m`、模块依赖 |
-| `JrunInstallerTest`（3） | bash | 用打包产物跑 `install.sh`、篡改资产被拒绝 |
-| `JrunBatFunctionalTest`（6） | cmd | 同样的路径走 `jrun.bat`（只在 Windows CI 上运行） |
+| `JrunTomlParserTest` | unit | TOML schema、模块 key、错误 |
+| `ScriptResolverTest` | unit | script 类型、旧空白拆分、数组参数、depends-on 校验和环、名称 |
+| `BuildFileEditorTest` | unit | `jrun add` 编辑：KTS / Groovy、嵌套块、字符串和注释、升级、CRLF、注入防护 |
+| `InputsFingerprintTest` | unit | 指纹格式、顺序、构建根文件、project 依赖 |
+| `JrunPluginFunctionalTest` | TestKit | 目录、可选启动器、argfile、task、IDEA 配置、Kotlin / Groovy / Spring Boot 共存 |
+| `JrunCliFunctionalTest` | TestKit | `jrunAdd`、`jrunResolve`、模块映射 |
+| `JrunScriptFunctionalTest` | bash | 单文件模式、参数传递 |
+| `JrunLauncherFunctionalTest` | bash | 系统入口、缓存失效、JVM 参数、shebang、scripts、`add`、`init`、`-m`、模块依赖 |
+| `JrunInstallerTest` | bash | 用构建产物测试 `install.sh`、checksum 篡改 |
+| `JrunBatFunctionalTest` | cmd | 通过系统 `jrun.bat` 跑同类路径（仅 Windows CI） |
 
-测试共用一个持久化的 TestKit 目录（`~/.gradle/jrun-testkit`，CI 上会缓存）。发版：改 `version`，然后
-`git tag v<version> && git push origin v<version>`，`release` 工作流会完成构建、测试，并发布带全部安装资产的
-GitHub Release。详见 [`docs/PUBLISHING.md`](docs/PUBLISHING.md)。
+测试共享持久的 TestKit home（`~/.gradle/jrun-testkit`，CI 会缓存）。发布：修改 `version`，
+然后 `git tag v<version> && git push origin v<version>`——`release` workflow 会构建、测试并发布带全部
+installer 资产的 GitHub release。见 [`docs/PUBLISHING.md`](docs/PUBLISHING.md)。
 
-## 许可
+## License
 
 [MIT](LICENSE) © 2026 sofn

@@ -6,7 +6,7 @@ rem    jrun Hello.java                  single-file source mode
 rem    jrun com.example.demo.App         classpath mode (Spring Boot etc.)
 rem    jrun <script-name>                run a script from jrun.toml
 rem    jrun build|test|clean|classes     shortcut for the Gradle task
-rem    jrun init                         regenerate the argfile cache (same as "gradle jrunInit")
+rem    jrun prepare                      regenerate the argfile cache (same as "gradle jrunInit")
 rem    jrun --rebuild <target>           refresh the cache, then run
 rem    jrun --help
 rem
@@ -644,7 +644,7 @@ echo   jrun ^<script-name^>                run a script from jrun.toml
 echo   jrun add [--test] ^<g:a:v^>...       add dependencies to build.gradle(.kts)
 echo   jrun -m ^<module^> ^<command^>         run a command in a sub-module
 echo   jrun build^|test^|clean^|classes     shortcut for the Gradle task
-echo   jrun init                         regenerate the argfile cache
+echo   jrun prepare                      regenerate the argfile cache
 echo   jrun --rebuild ^<target^>           refresh the cache, then run
 echo   jrun --version
 echo.

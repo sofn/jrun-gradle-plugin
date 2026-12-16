@@ -16,7 +16,7 @@ import java.util.stream.Stream;
 import org.gradle.api.InvalidUserDataException;
 
 /**
- * 把 {@code jrun { scripts }} 与块写法 {@code script(…) { }} 解析成统一的 script 列表，
+ * 把 {@code jrun.toml} 里的字符串与表形式 script 解析成统一的 script 列表，
  * 供任务注册、IDE 运行配置与 jrunInit 的运行时元数据共用。
  *
  * <p>目标的四种形态：{@code a.b.C}（类名）、{@code Xxx.java/.kt/.groovy/.scala}（源文件，主类由
@@ -222,7 +222,7 @@ final class ScriptResolver {
         return pkg.isEmpty() ? base + suffix : pkg + "." + base + suffix;
     }
 
-    /** 按 ./jrun 相同的顺序找源文件：原路径 → main/ 下同路径 → main/ 下同名文件。 */
+    /** 按系统 jrun 相同的顺序找源文件：原路径 → main/ 下同路径 → main/ 下同名文件。 */
     private Path locate(String target) {
         Path direct = projectDir.resolve(target);
         if (Files.isRegularFile(direct)) {

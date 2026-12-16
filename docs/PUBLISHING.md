@@ -4,24 +4,24 @@
 
 ---
 
-## 一、现有测试覆盖（92 个用例，其中 6 个只在 Windows 上运行）
+## 一、现有测试覆盖
 
 `./gradlew test` 热缓存下约 40 秒。TestKit 使用持久化目录 `~/.gradle/jrun-testkit`，
 `clean` 之后不再重新下载插件（本地实测：`clean test` 从 6 分 41 秒降到 44 秒）。
 
 | 测试类 | 类型 | 守的是什么 |
 | --- | --- | --- |
-| `ScriptResolverTest`（11） | 单元 | script 四种目标、字符串分词、数组参数、dependsOn 不存在 / 成环、名称与单行校验 |
-| `BuildFileEditorTest`（10） | 单元 | `jrun add`：KTS / Groovy、跳过嵌套块与字符串注释、原地升级、CRLF、坐标与配置名防注入 |
-| `InputsFingerprintTest`（5） | 单元 | 内容指纹的格式、顺序、构建根目录文件与 project 依赖（插件与启动器之间的协议） |
-| `JrunVersionTest`（1） | 单元 | 版本资源与构建版本一致 |
-| `JrunPluginFunctionalTest`（25） | TestKit | 目录扁平化、启动器编码与收窄、版本占位符、argfile、任务注册、IDEA 配置、Kotlin / Groovy / Spring Boot 共存 |
-| `JrunScriptsDslFunctionalTest`（4） | TestKit | 块写法元数据、Gradle 任务依赖顺序、配置期成环报错 |
-| `JrunCliFunctionalTest`（3） | TestKit | `jrunAdd`、`jrunResolve`（本地仓库，离线稳定）、多模块映射 |
-| `JrunScriptFunctionalTest`（4） | bash | 单文件模式、参数透传、含 `=` 的固定参数 |
-| `JrunLauncherFunctionalTest`（20） | bash | 内容哈希失效（删除 / mtime 回退 / 版本目录）、JVM 参数、shebang、数组参数、`shell:`、dependsOn、`add` 回滚、`init`、全局委托、`-m`、依赖模块的构建与失效 |
-| `JrunInstallerTest`（3） | bash | 用 `jrunDist` 产物跑 `install.sh`、被篡改的资产被拒绝 |
-| `JrunBatFunctionalTest`（6） | cmd | 同样的核心路径走 `jrun.bat`（`@EnabledOnOs(WINDOWS)`，CI 的 windows-latest 上运行） |
+| `JrunTomlParserTest` | 单元 | 根 `jrun.toml` schema、模块 key、数组参数、未知字段与类型错误 |
+| `ScriptResolverTest` | 单元 | script 四种目标、字符串分词、数组参数、depends-on 不存在 / 成环、名称与单行校验 |
+| `BuildFileEditorTest` | 单元 | `jrun add`：KTS / Groovy、跳过嵌套块与字符串注释、原地升级、CRLF、坐标与配置名防注入 |
+| `InputsFingerprintTest` | 单元 | 内容指纹的格式、顺序、构建根目录文件与 project 依赖（插件与启动器之间的协议） |
+| `JrunVersionTest` | 单元 | 版本资源与构建版本一致 |
+| `JrunPluginFunctionalTest` | TestKit | 目录扁平化、默认不生成启动器、显式启动器编码、版本占位符、argfile、任务注册、IDEA 配置、Kotlin / Groovy / Spring Boot 共存 |
+| `JrunCliFunctionalTest` | TestKit | `jrunAdd`、`jrunResolve`（本地仓库，离线稳定）、容器根多模块映射 |
+| `JrunScriptFunctionalTest` | bash | 单文件模式、参数透传、含 `=` 的固定参数 |
+| `JrunLauncherFunctionalTest` | bash | 系统入口、内容哈希失效（删除 / mtime 回退 / 版本目录 / `jrun.toml`）、JVM 参数、shebang、数组参数、`shell:`、depends-on、`add` 回滚、`init`、`-m`、依赖模块的构建与失效 |
+| `JrunInstallerTest` | bash | 用 `jrunDist` 产物跑 `install.sh`、被篡改的资产被拒绝 |
+| `JrunBatFunctionalTest` | cmd | 同样的核心路径走系统 `jrun.bat`（`@EnabledOnOs(WINDOWS)`，CI 的 windows-latest 上运行） |
 
 ### 门禁
 
@@ -107,10 +107,10 @@ pluginManagement { repositories { mavenLocal(); gradlePluginPortal() } }
 plugins { id("com.archforge.jrun") version "0.2.0" }
 ```
 
-- [ ] `./jrun init` 正常
-- [ ] `./jrun <某文件>.java` 正常
-- [ ] `./jrun <script>` 正常
-- [ ] Windows 上用 `jrun.bat` 再跑一次
+- [ ] `jrun prepare` 正常
+- [ ] `jrun <某文件>.java` 正常
+- [ ] `jrun <script>` 正常
+- [ ] Windows 上用系统 `jrun.bat` 再跑一次
 
 ### 4. 凭据（一次性配置）
 
@@ -150,13 +150,13 @@ gradle.publish.secret=yyyyyyyy
 
 | 变更类型 | 版本 |
 | --- | --- |
-| 生成的脚本文件格式变化、`jrun { }` DSL 破坏性改动 | major |
+| 运行元数据格式变化、`jrun.toml` schema 或系统启动器行为破坏性改动 | major |
 | 新增 scripts 能力、新增语言支持 | minor |
 | 修 bug（如参数解析、编码） | patch |
 
 **兼容性承诺**（建议写进 README）：
 - 插件运行在 Gradle 8.14+ / JDK 17+
-- 生成物（`jrun`、`jrun.bat`、`.run/*.run.xml`）属于实现细节，但文件名与命令行用法保持稳定
+- 生成物（`build/jrun/*`、`.run/*.run.xml`）属于实现细节；系统命令用法保持稳定，显式项目内启动器仅是兼容逃生门
 
 ---
 

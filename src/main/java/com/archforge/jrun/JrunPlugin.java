@@ -21,7 +21,7 @@ import org.gradle.api.tasks.TaskProvider;
 import org.gradle.util.GradleVersion;
 
 /**
- * jrun Gradle 插件：扁平目录（main/、test/）、生成 ./jrun 与 jrun.bat 启动器、
+ * jrun Gradle 插件：扁平目录（main/、test/）、根 jrun.toml 配置、
  * package.json 风格的 scripts，以及对应的 Gradle 任务与 IDEA 运行配置。
  *
  * <p>本类只做编排；具体工作分别在 {@link FlatLayoutConfigurer}、{@link ScriptResolver}、

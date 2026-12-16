@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** ./jrun add 的文本改写：只动顶层 dependencies 块，保持原有缩进与换行符。 */
+/** jrun add 的文本改写：只动顶层 dependencies 块，保持原有缩进与换行符。 */
 class BuildFileEditorTest {
 
     private static String kts(String script, String coordinate) {

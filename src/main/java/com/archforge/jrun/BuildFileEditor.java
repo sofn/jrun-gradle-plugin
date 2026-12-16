@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 import org.gradle.api.InvalidUserDataException;
 
 /**
- * 改写构建脚本里的顶层 {@code dependencies { }}（./jrun add 用）。
+ * 改写构建脚本里的顶层 {@code dependencies { }}（jrun add 用）。
  *
  * <p>只做最小的文本改动：定位顶层块时跳过字符串、注释和嵌套块（{@code buildscript { dependencies { } }}
  * 之类不会被误改）；插入的行沿用块内已有的缩进和换行符；已存在同一个 group:artifact 时只升级版本。

@@ -11,7 +11,7 @@ import org.gradle.api.tasks.UntrackedTask;
 import org.gradle.api.tasks.options.Option;
 
 /**
- * {@code ./jrun add} 的校验步骤：解析从声明配置派生出来的 classpath（例如 implementation →
+ * {@code jrun add} 的校验步骤：解析从声明配置派生出来的 classpath（例如 implementation →
  * compileClasspath / runtimeClasspath / test*Classpath），坐标写错或仓库里没有时直接失败。
  */
 @UntrackedTask(because = "only verifies that the declared dependencies resolve")

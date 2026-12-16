@@ -51,7 +51,7 @@ final class RuntimeMetadataWriter {
 
         FileWrites.writeIfChanged(outDir.resolve("default-target.txt"), config.main() + "\n");
 
-        // scripts 一览（./jrun --help 展示用）与每个 script 的元数据（启动器执行用）
+        // scripts 一览（jrun --help 展示用）与每个 script 的元数据（启动器执行用）
         StringBuilder props = new StringBuilder();
         for (ScriptResolver.ResolvedScript s : scripts) {
             props.append(s.name()).append('=').append(s.display()).append('\n');
