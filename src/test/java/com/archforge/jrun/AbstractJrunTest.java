@@ -134,9 +134,27 @@ abstract class AbstractJrunTest {
         }
     }
 
-    /** 在项目根执行生成的 ./jrun。 */
+    /** 模拟系统安装的 jrun：同一份模板，放在没有构建文件的目录里。 */
+    protected Path systemJrun() {
+        Path target = projectDir.resolve("home/.local/bin/jrun");
+        try {
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, LauncherGenerator.render("jrun.sh"), StandardCharsets.UTF_8);
+            target.toFile().setExecutable(true, false);
+            return target;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** 在项目根执行系统安装的 jrun（正常用户入口）。 */
     protected ProcessResult jrun(String... args) {
-        return runBash(projectDir.resolve("jrun"), projectDir, Map.of(), args);
+        return systemJrun(args);
+    }
+
+    /** 从项目根执行系统安装的 jrun。 */
+    protected ProcessResult systemJrun(String... args) {
+        return runBash(systemJrun(), projectDir, Map.of(), args);
     }
 
     protected static String findBash() {

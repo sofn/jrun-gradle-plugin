@@ -2,33 +2,31 @@
 #
 # jrun - run Java like uv / cargo / npm scripts (Linux / macOS / WSL / Git Bash)
 #
-# 同一份脚本有两种用法：
-#   - 项目里的 ./jrun：由 jrun-gradle-plugin 生成，版本跟随项目
-#   - 全局命令 ~/.local/bin/jrun（一键安装）：jrun init 新建项目；在项目里执行时委托给项目自己的 ./jrun
+# 正常入口是系统安装的 jrun；项目内启动器只是显式配置的兼容逃生门。
 #
-# 本文件由 jrun-gradle-plugin 生成，请勿手改；配置写在 build.gradle.kts。
+# 本文件由 jrun-gradle-plugin 生成，请勿手改；项目配置写在构建根的 jrun.toml。
 # Windows 下用 jrun.bat（PowerShell 也可以直接执行 jrun.bat）。
 
 set -euo pipefail
 JRUN_VERSION="@JRUN_VERSION@"
-SCRIPT_PATH="${BASH_SOURCE[0]}"
-SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)"
+SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(dirname -- "$SCRIPT_PATH")"
 ORIG_PWD="$PWD"
 
 usage() {
   cat <<'EOF'
 jrun - run Java like uv / cargo / npm scripts
 
-  jrun init [dir]                    create a new jrun project (global command)
-  ./jrun Hello.java                  single-file source mode
-  ./jrun com.example.demo.App        classpath mode (Spring Boot etc.)
-  ./jrun <script> [args...]          run a script declared in jrun { }
-  ./jrun add [--test|--config <c>] <group:artifact[:version]>...
-  ./jrun -m <module> <command>       run a command in a sub-module
-  ./jrun build|test|clean|classes    shortcut for the Gradle task
-  ./jrun --rebuild <target>          refresh the runtime cache first
-  ./jrun init                        (inside a project) refresh the runtime cache
-  ./jrun --version | --help
+  jrun init [dir]                    create a new jrun project (outside a project)
+  jrun Hello.java                    single-file source mode
+  jrun com.example.demo.App          classpath mode (Spring Boot etc.)
+  jrun <script> [args...]            run a script declared in jrun.toml
+  jrun add [--test|--config <c>] <group:artifact[:version]>...
+  jrun -m <module> <command>         run a command in a sub-module
+  jrun build|test|clean|classes      shortcut for the Gradle task
+  jrun --rebuild <target>            refresh the runtime cache first
+  jrun init                          (inside a project) refresh the runtime cache
+  jrun --version | --help
 
   JVM options: JAVA_OPTS, then JRUN_OPTS (the later one wins)
 EOF
@@ -40,6 +38,18 @@ EOF
 }
 
 is_project_dir() { [[ -f "$1/build.gradle.kts" || -f "$1/build.gradle" ]]; }
+is_gradle_dir() { is_project_dir "$1" || [[ -f "$1/settings.gradle" || -f "$1/settings.gradle.kts" ]]; }
+
+# settings.gradle(.kts) 所在目录就是 Gradle 构建根目录；没有 settings 时退化为项目目录本身
+find_build_root() {
+  local d="$1"
+  while :; do
+    if [[ -f "$d/settings.gradle.kts" || -f "$d/settings.gradle" ]]; then printf '%s' "$d"; return 0; fi
+    if [[ "$d" == "$(dirname -- "$d")" ]]; then break; fi
+    d="$(dirname -- "$d")"
+  done
+  printf '%s' "$1"
+}
 
 # argfile 是平台相关的（Windows 用 D:\... + ";"，Linux/WSL 用 /mnt/d/... + ":"），
 # 按平台分子目录，避免 Windows 与 WSL 共用同一个 build/ 时互相覆盖。
@@ -140,13 +150,15 @@ plugins {
     id("com.archforge.jrun") version "$JRUN_VERSION"
 }
 
-// Dependencies go here, or run: ./jrun add <group:artifact:version>
+// Dependencies go here, or run: jrun add <group:artifact:version>
 dependencies {
 }
+EOF
+  cat > "$target/jrun.toml" <<'EOF'
+main = "Main"
 
-jrun {
-    mainClass = "Main"
-}
+[scripts]
+dev = "Main"
 EOF
   mkdir -p -- "$target/main"
   if [[ ! -f "$target/main/Main.java" ]]; then
@@ -167,84 +179,128 @@ EOF
       "$target/gradle/wrapper/"
     chmod +x "$target/gradlew"
   fi
-  cp -- "$SCRIPT_PATH" "$target/jrun"
-  chmod +x "$target/jrun"
   echo "已创建 jrun 项目: $target"
-  echo "  cd $(basename -- "$target") && ./jrun                 # 运行 main/Main.java"
-  echo "  ./jrun add com.google.code.gson:gson:2.11.0     # 添加依赖"
+  echo "  cd $(basename -- "$target") && jrun                   # 运行 main/Main.java"
+  echo "  jrun add com.google.code.gson:gson:2.11.0       # 添加依赖"
   if [[ ! -f "$target/gradlew" ]]; then
     echo "提示: 没有 Gradle wrapper 模板（用一键安装脚本安装 jrun 时会一并装好），首次运行需要本机已安装 Gradle" >&2
   fi
 }
 
-# 全局命令（例如 ~/.local/bin/jrun）：委托给最近项目自己的 ./jrun（版本跟随项目，与 gradlew 同理）
+# 全局命令（例如 ~/.local/bin/jrun）：找到最近的执行项目/构建根后重入自身。
+# 始终使用系统版本，绝不委托给项目里残留的旧启动器。
 global_main() {
-  local dir="$ORIG_PWD"
+  local dir="$ORIG_PWD" build_root
   case "${1:-}" in
     --version|-V) echo "jrun $JRUN_VERSION"; exit 0 ;;
     -h|--help) usage; exit 0 ;;
     init) shift; init_project "$@"; exit $? ;;
   esac
   while :; do
-    if is_project_dir "$dir"; then
-      if [[ -f "$dir/jrun" ]]; then exec bash "$dir/jrun" "$@"; fi
-      if grep -qs "com.archforge.jrun" "$dir/build.gradle.kts" "$dir/build.gradle"; then
-        echo "→ 生成项目启动器 (Gradle jrunInit)..." >&2
-        (cd -- "$dir" && ROOT_DIR="$dir" && GRADLEW="$(find_gradlew)" && find_java \
-          && gradle_run --quiet --console=plain jrunInit) >&2 || exit 1
-        exec bash "$dir/jrun" "$@"
-      fi
+    if is_gradle_dir "$dir"; then
+      build_root="$(find_build_root "$dir")"
+      exec env JRUN_PROJECT_DIR="$dir" JRUN_BUILD_ROOT="$build_root" bash "$SCRIPT_PATH" "$@"
     fi
     if [[ "$dir" == "$(dirname -- "$dir")" ]]; then break; fi
     dir="$(dirname -- "$dir")"
   done
   if [[ $# -eq 0 ]]; then usage; exit 1; fi
-  echo "jrun: 当前目录不在 jrun 项目中。新建项目: jrun init <目录>" >&2
+  echo "jrun: 当前目录不在 Gradle 项目中。新建项目: jrun init <目录>" >&2
   exit 1
 }
 
-if ! is_project_dir "$SCRIPT_DIR"; then global_main "$@"; fi
+if [[ -n "${JRUN_PROJECT_DIR:-}" ]]; then
+  ROOT_DIR="$(cd -- "$JRUN_PROJECT_DIR" && pwd)"
+  BUILD_ROOT="$(cd -- "${JRUN_BUILD_ROOT:-$(find_build_root "$ROOT_DIR")}" && pwd)"
+elif is_project_dir "$SCRIPT_DIR"; then
+  # 兼容逃生门：用户直接执行显式生成的项目内启动器
+  ROOT_DIR="$SCRIPT_DIR"
+  BUILD_ROOT="$(find_build_root "$ROOT_DIR")"
+else
+  global_main "$@"
+fi
 
 # ---------------------------------------------------------------------------
 # 项目模式
 # ---------------------------------------------------------------------------
-ROOT_DIR="$SCRIPT_DIR"
 cd "$ROOT_DIR"
 OUT_DIR="build/jrun"
 ARGS_DIR="$OUT_DIR/$PLATFORM"
 GRADLEW="$(find_gradlew)"
 
-# -m 的取值：先查根项目写下的 modules.properties，查不到时按约定把 a:b 当作目录 a/b
+uses_jrun_plugin() {
+  local f
+  for f in \
+    "$ROOT_DIR/build.gradle" "$ROOT_DIR/build.gradle.kts" \
+    "$BUILD_ROOT/build.gradle" "$BUILD_ROOT/build.gradle.kts" \
+    "$BUILD_ROOT/gradle/libs.versions.toml"; do
+    if [[ -f "$f" ]] && grep -qs 'com\.archforge\.jrun' "$f"; then return 0; fi
+  done
+  return 1
+}
+
+# 已应用插件的项目第一次运行时，补一份最小根配置；已存在的配置绝不覆盖。
+ensure_root_config() {
+  local config="$BUILD_ROOT/jrun.toml" temp
+  if [[ -f "$config" ]]; then return 0; fi
+  uses_jrun_plugin || return 0
+  temp="$config.tmp.$$"
+  {
+    printf 'main = "Main"\n\n'
+    printf '[scripts]\n'
+    printf 'dev = "Main"\n'
+  } > "$temp"
+  mv -- "$temp" "$config"
+  echo "→ 已创建 $config" >&2
+}
+
+ensure_root_config
+
+# -m 的取值完全以构建根的 modules.properties 为准；不再按 a:b -> a/b 猜测目录
 module_dir() {
-  local m="$1" mapped=""
-  if [[ -f "$OUT_DIR/modules.properties" ]]; then
-    mapped="$(awk -F= -v k="$m" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$OUT_DIR/modules.properties")"
-  fi
-  if [[ -z "$mapped" ]]; then
-    mapped="${m#:}"
-    mapped="${mapped//://}"
+  local m="$1" mapped="" key="$1" map_file="$BUILD_ROOT/build/jrun/modules.properties"
+  if [[ -f "$map_file" ]]; then
+    mapped="$(awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$map_file")"
+    # Gradle 路径在映射里带前导冒号（:services:app）；用户输入 services:app 时按同一路径接受
+    if [[ -z "$mapped" && "$m" == *:* && "$m" != :* ]]; then
+      mapped="$(awk -F= -v k=":$m" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$map_file")"
+    fi
   fi
   printf '%s' "$mapped"
+}
+
+module_project_dir() {
+  local rel="$1"
+  if [[ -n "$rel" && -d "$BUILD_ROOT/$rel" ]]; then
+    (cd -- "$BUILD_ROOT/$rel" && pwd)
+  fi
 }
 
 case "${1:-}" in
   --version|-V) echo "jrun $JRUN_VERSION"; exit 0 ;;
   -h|--help) usage; exit 0 ;;
   -m|--module)
-    if [[ $# -lt 2 ]]; then echo "用法: ./jrun -m <模块> <命令> [参数...]" >&2; exit 1; fi
-    MODULE_DIR="$(module_dir "$2")"
-    if [[ ! -f "$MODULE_DIR/jrun" ]]; then
-      echo "→ 初始化模块映射 (Gradle :jrunInit)..." >&2
-      if ! gradle_run --quiet --console=plain :jrunInit >&2; then exit 1; fi
-      MODULE_DIR="$(module_dir "$2")"
+    if [[ $# -lt 2 ]]; then echo "用法: jrun -m <模块> <命令> [参数...]" >&2; exit 1; fi
+    MODULE_REL="$(module_dir "$2")"
+    if [[ -z "$MODULE_REL" ]]; then
+      echo "→ 初始化模块映射 (Gradle jrunInit)..." >&2
+      if ! (cd -- "$BUILD_ROOT" && gradle_run --quiet --console=plain jrunInit) >&2; then exit 1; fi
+      MODULE_REL="$(module_dir "$2")"
     fi
-    if [[ ! -f "$MODULE_DIR/jrun" ]]; then
-      echo "jrun: 模块 '$2' 没有启动器（$MODULE_DIR/jrun）；在该模块应用 jrun 插件后执行一次 gradle jrunInit" >&2
+    MODULE_ABS="$(module_project_dir "$MODULE_REL")"
+    if [[ -z "$MODULE_ABS" ]]; then
+      echo "jrun: 模块 '$2' 不存在或未应用 jrun 插件（见 $BUILD_ROOT/build/jrun/modules.properties）" >&2
       exit 1
     fi
-    exec bash "$MODULE_DIR/jrun" "${@:3}"
+    exec env JRUN_PROJECT_DIR="$MODULE_ABS" JRUN_BUILD_ROOT="$BUILD_ROOT" bash "$SCRIPT_PATH" "${@:3}"
     ;;
 esac
+
+# settings-only 的构建根本身不是执行项目；但 -m 与 init/prepare 仍然可以在根目录使用
+if ! is_project_dir "$ROOT_DIR" && [[ "${1:-}" != "init" && "${1:-}" != "prepare" ]]; then
+  echo "jrun: 当前构建根只是容器；请使用 jrun -m <模块> <命令>，或进入模块目录执行。" >&2
+  exit 1
+fi
 
 find_java
 
@@ -308,29 +364,17 @@ sha256_files() {
   fi | sed 's/^\([0-9a-f]\{64\}\) [ *]/\1  /'
 }
 
-# settings.gradle(.kts) 所在目录就是 Gradle 构建根目录
-build_root() {
-  local d="$ROOT_DIR"
-  while :; do
-    if [[ -f "$d/settings.gradle.kts" || -f "$d/settings.gradle" ]]; then printf '%s' "$d"; return 0; fi
-    if [[ "$d" == "$(dirname -- "$d")" ]]; then break; fi
-    d="$(dirname -- "$d")"
-  done
-  printf '%s' "$ROOT_DIR"
-}
-
 # 本项目与构建根目录下现有的构建文件（用来发现 jrunInit 之后才新建的文件）
 inputs_candidates() {
-  local f root d prefix=""
-  root="$(build_root)"
+  local f d prefix=""
   for f in "${BUILD_FILES[@]}"; do
     # 模块目录里的 jrun.toml 被忽略；只有构建根配置是缓存输入
-    if [[ "$f" == "jrun.toml" && "$root" != "$ROOT_DIR" ]]; then continue; fi
+    if [[ "$f" == "jrun.toml" && "$BUILD_ROOT" != "$ROOT_DIR" ]]; then continue; fi
     if [[ -f "$f" ]]; then printf '%s\n' "$f"; fi
   done
-  if [[ "$root" != "$ROOT_DIR" ]]; then
+  if [[ "$BUILD_ROOT" != "$ROOT_DIR" ]]; then
     d="$ROOT_DIR"
-    while [[ "$d" != "$root" ]]; do d="$(dirname -- "$d")"; prefix="../$prefix"; done
+    while [[ "$d" != "$BUILD_ROOT" ]]; do d="$(dirname -- "$d")"; prefix="../$prefix"; done
     for f in "${BUILD_FILES[@]}"; do
       if [[ -f "$prefix$f" ]]; then printf '%s\n' "$prefix$f"; fi
     done

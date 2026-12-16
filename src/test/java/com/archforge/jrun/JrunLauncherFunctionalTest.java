@@ -31,10 +31,11 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         Assumptions.assumeTrue(findBash() != null, "bash not available on this machine");
     }
 
-    /** main/Hello.java 打印 HELLO、每个参数和两个系统属性；jrunBlock 追加到 build.gradle。 */
-    private void helloProject(String jrunBlock) {
+    /** main/Hello.java 打印 HELLO、每个参数和两个系统属性；configContent 写入 jrun.toml。 */
+    private void helloProject(String configContent) {
         settings("launcher");
-        buildScript("plugins { id 'com.archforge.jrun' }\n" + jrunBlock);
+        buildScript("plugins { id 'com.archforge.jrun' }\n");
+        config(configContent);
         write("main/Hello.java", """
                 public class Hello {
                     public static void main(String[] args) {
@@ -57,6 +58,89 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
 
     private String gradleCalls() {
         return exists("gradle-calls.log") ? read("gradle-calls.log") : "";
+    }
+
+    @Test
+    void globalLauncherRunsAProjectWithoutAnyProjectLocalLauncher() {
+        helloProject("");
+        assertFalse(exists("jrun"), "the plugin must not generate a root launcher by default");
+        fakeGradlew("exit 1\n");
+
+        ProcessResult r = systemJrun("Hello");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("HELLO"), r.output());
+        assertEquals("", gradleCalls(), "a cache hit must not start Gradle");
+    }
+
+    @Test
+    void firstGlobalRunCreatesTheMinimalRootToml() {
+        settings("auto-config");
+        minimalBuild();
+        write("main/Hello.java",
+                "public class Hello { public static void main(String[] a) { System.out.println(\"HELLO\"); } }\n");
+        fakeGradlew("mkdir -p build/jrun/unix build/jrun/scripts\n"
+                + "printf -- '--class-path\\n\"\"\\n' > build/jrun/unix/class.args\n"
+                + "printf -- '--class-path\\n\"\"\\n--source\\n17\\n' > build/jrun/unix/source.args\n"
+                + ": > build/jrun/unix/input-roots\n"
+                + "exit 0\n");
+
+        ProcessResult r = systemJrun("Hello.java");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("HELLO"), r.output());
+        assertTrue(read("jrun.toml").contains("main = \"Main\""), read("jrun.toml"));
+    }
+
+    @Test
+    void dashMWorksFromAContainerRootWithCustomModuleDirs() {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'services:app'\n"
+                + "project(':services:app').projectDir = file('custom/app')\n");
+        write("services/.keep", "");
+        write("custom/app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
+        write("custom/app/main/App.java",
+                "public class App { public static void main(String[] a) { System.out.println(\"APP_MODULE\"); } }\n");
+        config("""
+                [modules."services:app".scripts]
+                dev = "App"
+                """);
+        runner("jrunInit").build();
+        assertTrue(read("build/jrun/modules.properties").contains(":services:app=custom/app"),
+                read("build/jrun/modules.properties"));
+        fakeGradlew("exit 1\n");
+
+        ProcessResult r = systemJrun("-m", "services:app", "dev");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("APP_MODULE"), r.output());
+    }
+
+    @Test
+    void directModuleExecutionUsesTheModuleSectionOfRootToml() {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app'\n");
+        write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
+        write("app/main/Hello.java",
+                "public class Hello { public static void main(String[] a) { System.out.println(\"MODULE_DIRECT\"); } }\n");
+        config("""
+                [modules.app.scripts]
+                dev = "Hello"
+                """);
+        runner("jrunInit").build();
+
+        ProcessResult r = runBash(systemJrun(), projectDir.resolve("app"), Map.of(), "dev");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("MODULE_DIRECT"), r.output());
+    }
+
+    @Test
+    void editingTheRootTomlRefreshesTheCache() {
+        helloProject("");
+        fakeGradlew("exit 0\n");
+        config("main = \"Hello\"\n");
+
+        assertEquals(0, systemJrun("Hello").exitCode());
+        assertTrue(gradleCalls().contains("jrunInit"), "editing jrun.toml must refresh the cache");
     }
 
     @Test
@@ -132,7 +216,7 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
     void jvmOptionsComeFromJavaOptsThenJrunOpts() {
         helloProject("");
 
-        ProcessResult r = runBash(projectDir.resolve("jrun"), projectDir,
+        ProcessResult r = runBash(systemJrun(), projectDir,
                 Map.of("JAVA_OPTS", "-Djrun.a=1 -Djrun.b=java", "JRUN_OPTS", "-Djrun.b=jrun"), "Hello");
         assertTrue(r.output().contains("PROP_A=1"), "JAVA_OPTS must reach the JVM:\n" + r.output());
         assertTrue(r.output().contains("PROP_B=jrun"), "JRUN_OPTS comes last and wins:\n" + r.output());
@@ -144,7 +228,7 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
     void javaFilesWithAShebangRunDirectly() throws IOException {
         helloProject("");
         Path script = write("hello.java", """
-                #!/usr/bin/env -S ./jrun
+                #!/usr/bin/env -S jrun
                 public class Shebang {
                     public static void main(String[] args) {
                         System.out.println("SHEBANG " + String.join(",", args));
@@ -156,9 +240,11 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         ProcessBuilder pb = new ProcessBuilder("./hello.java", "a", "b").directory(projectDir.toFile())
                 .redirectErrorStream(true);
         pb.environment().put("JAVA_HOME", System.getProperty("java.home"));
+        String path = System.getenv().getOrDefault("PATH", "");
+        pb.environment().put("PATH", systemJrun().getParent() + java.io.File.pathSeparator + path);
         Process process = pb.start();
         String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(out.contains("SHEBANG a,b"), "the shebang script should run through ./jrun:\n" + out);
+        assertTrue(out.contains("SHEBANG a,b"), "the shebang script should run through system jrun:\n" + out);
     }
 
     @Test
@@ -172,7 +258,7 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
                 }
                 """);
 
-        ProcessResult r = runBash(projectDir.resolve("jrun"), projectDir.resolve("tools"), Map.of(), "Tool.java");
+        ProcessResult r = runBash(systemJrun(), projectDir.resolve("tools"), Map.of(), "Tool.java");
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.output().contains("TOOL"), r.output());
     }
@@ -180,9 +266,9 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
     @Test
     void namedScriptsPassArrayArgumentsIntact() {
         helloProject("""
-                jrun {
-                    script('greet', 'Hello') { args '--greeting=hello world', 'say "hi"' }
-                }
+                [scripts.greet]
+                target = "Hello"
+                args = ["--greeting=hello world", "say \\\"hi\\\""]
                 """);
 
         ProcessResult r = jrun("greet", "extra arg");
@@ -195,12 +281,11 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
     @Test
     void shellScriptsRunInTheProjectRootWithPositionalArguments() {
         helloProject("""
-                jrun {
-                    script('where', 'shell:test -f settings.gradle && echo IN_ROOT; echo "ARG1=$1"')
-                }
+                [scripts]
+                where = 'shell:test -f settings.gradle && echo IN_ROOT; echo "ARG1=$1"'
                 """);
 
-        ProcessResult r = runBash(projectDir.resolve("jrun"), projectDir.resolve("main"), Map.of(), "where", "foo");
+        ProcessResult r = runBash(systemJrun(), projectDir.resolve("main"), Map.of(), "where", "foo");
         assertTrue(r.output().contains("IN_ROOT"), "shell: scripts must run in the project root:\n" + r.output());
         assertTrue(r.output().contains("ARG1=foo"), r.output());
     }
@@ -208,13 +293,22 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
     @Test
     void dependsOnRunsInOrderAndStopsAtTheFirstFailure() {
         helloProject("""
-                jrun {
-                    script('first', 'shell:echo FIRST')
-                    script('second', 'shell:echo SECOND')
-                    script('all', 'Hello') { dependsOn 'first', 'second' }
-                    script('broken', 'shell:exit 3')
-                    script('guarded', 'shell:echo NEVER') { dependsOn 'broken' }
-                }
+                [scripts.first]
+                target = "shell:echo FIRST"
+
+                [scripts.second]
+                target = "shell:echo SECOND"
+
+                [scripts.all]
+                target = "Hello"
+                depends-on = ["first", "second"]
+
+                [scripts.broken]
+                target = "shell:exit 3"
+
+                [scripts.guarded]
+                target = "shell:echo NEVER"
+                depends-on = ["broken"]
                 """);
 
         String out = jrun("all").output();
@@ -253,25 +347,17 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         assertTrue(r.output().contains("已恢复"), r.output());
     }
 
-    /** 模拟 ~/.local/bin/jrun：同一份模板，放在没有构建文件的目录里。 */
-    private Path globalJrun() throws IOException {
-        Path jrun = projectDir.resolve("home/.local/bin/jrun");
-        Files.createDirectories(jrun.getParent());
-        Files.writeString(jrun, LauncherGenerator.render("jrun.sh"));
-        return jrun;
-    }
-
     @Test
     void theLauncherReportsItsVersionGloballyAndInsideProjects() throws IOException {
         assertEquals("jrun " + JrunVersion.get(),
-                runBash(globalJrun(), projectDir, Map.of(), "--version").output().trim());
+                runBash(systemJrun(), projectDir, Map.of(), "--version").output().trim());
         helloProject("");
         assertEquals("jrun " + JrunVersion.get(), jrun("--version").output().trim());
     }
 
     @Test
     void globalInitScaffoldsAProjectThatBuildsAndRuns() throws IOException {
-        Path jrun = globalJrun();
+        Path jrun = systemJrun();
         Path wrapper = projectDir.resolve("home/.local/share/jrun/wrapper");
         Files.createDirectories(wrapper.resolve("gradle/wrapper"));
         for (String file : new String[] {"gradlew", "gradlew.bat"}) {
@@ -291,13 +377,14 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         assertTrue(exists("demo/main/Main.java") && exists("demo/.gitignore"));
         assertTrue(exists("demo/gradlew") && exists("demo/gradle/wrapper/gradle-wrapper.jar"),
                 "init should copy the Gradle wrapper so no Gradle install is needed");
-        assertTrue(Files.isExecutable(projectDir.resolve("demo/jrun")));
+        assertTrue(exists("demo/jrun.toml"), "init should write the root TOML configuration");
+        assertFalse(exists("demo/jrun"), "init must not copy a project-local launcher");
 
         // 生成的项目要能被插件正常构建；TestKit 注入插件时 plugins 块里不能写 version，先去掉
         Path demo = projectDir.resolve("demo");
         write("demo/build.gradle.kts", read("demo/build.gradle.kts").replaceAll(" version \"[^\"]+\"", ""));
         runnerIn(demo, "jrunInit").build();
-        ProcessResult run = runBash(demo.resolve("jrun"), demo, Map.of());
+        ProcessResult run = runBash(systemJrun(), demo, Map.of());
         assertEquals(0, run.exitCode(), run.output());
         assertTrue(run.output().contains("Hello from jrun"), run.output());
     }
@@ -307,7 +394,7 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         settings("existing");
         minimalBuild();
 
-        ProcessResult r = runBash(globalJrun(), projectDir, Map.of(), "init", ".");
+        ProcessResult r = runBash(systemJrun(), projectDir, Map.of(), "init", ".");
         assertNotEquals(0, r.exitCode(), r.output());
         assertTrue(r.output().contains("已经是 Gradle 项目"), r.output());
     }
@@ -316,7 +403,7 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
     void theGlobalLauncherDelegatesToTheNearestProject() throws IOException {
         helloProject("");
 
-        ProcessResult r = runBash(globalJrun(), projectDir.resolve("main"), Map.of(), "Hello");
+        ProcessResult r = runBash(systemJrun(), projectDir.resolve("main"), Map.of(), "Hello");
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.output().contains("HELLO"), r.output());
     }
@@ -325,7 +412,11 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
     void theRootLauncherDelegatesToModulesAndModulesFindTheRootGradlew() {
         write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app'\n");
         buildScript("plugins { id 'com.archforge.jrun' }\n");
-        write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\njrun { scripts.put('dev', 'Hello') }\n");
+        write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
+        config("""
+                [modules.app.scripts]
+                dev = "Hello"
+                """);
         write("app/main/Hello.java",
                 "public class Hello { public static void main(String[] a) { System.out.println(\"APP_MODULE\"); } }\n");
         runner("jrunInit").build();
@@ -350,7 +441,11 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         write("lib/src/main/java/lib/Greeter.java",
                 "package lib; public class Greeter { public static String greet() { return \"FROM_LIB\"; } }\n");
         write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n"
-                + "dependencies { implementation project(':lib') }\njrun { scripts.put('dev', 'App') }\n");
+                + "dependencies { implementation project(':lib') }\n");
+        config("""
+                [modules.app.scripts]
+                dev = "App"
+                """);
         write("app/main/App.java",
                 "public class App { public static void main(String[] a) { System.out.println(lib.Greeter.greet()); } }\n");
         runner("jrunInit").build();
@@ -375,7 +470,11 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         buildScript("plugins { id 'com.archforge.jrun' }\n");
         write("lib/build.gradle", "plugins { id 'java-library' }\n");
         write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n"
-                + "dependencies { implementation project(':lib') }\njrun { scripts.put('dev', 'App') }\n");
+                + "dependencies { implementation project(':lib') }\n");
+        config("""
+                [modules.app.scripts]
+                dev = "App"
+                """);
         write("app/main/App.java",
                 "public class App { public static void main(String[] a) { System.out.println(\"APP\"); } }\n");
         runner("jrunInit").build();
@@ -396,7 +495,11 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         buildScript("plugins { id 'com.archforge.jrun' }\n"
                 + "project(':lib') { apply plugin: 'java-library' }\n");
         write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n"
-                + "dependencies { implementation project(':lib') }\njrun { scripts.put('dev', 'App') }\n");
+                + "dependencies { implementation project(':lib') }\n");
+        config("""
+                [modules.app.scripts]
+                dev = "App"
+                """);
         write("app/main/App.java",
                 "public class App { public static void main(String[] a) { System.out.println(\"APP\"); } }\n");
         write("lib/.gitkeep", "");
@@ -412,18 +515,21 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
 
     /** 新克隆里没有 build/jrun/modules.properties；非标准模块目录不能只靠 a:b 目录约定猜出来。 */
     @Test
-    void dashMRefreshesTheModuleMapWhenTheTargetLauncherIsMissing() throws IOException {
+    void dashMRefreshesTheModuleMapWhenItIsMissing() throws IOException {
         write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app'\n"
                 + "project(':app').projectDir = file('services/app')\n");
         buildScript("plugins { id 'com.archforge.jrun' }\n");
-        write("services/app/build.gradle",
-                "plugins { id 'com.archforge.jrun' }\njrun { scripts.put('dev', 'App') }\n");
+        write("services/app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");
+        config("""
+                [modules.app.scripts]
+                dev = "App"
+                """);
         write("services/app/main/App.java",
                 "public class App { public static void main(String[] a) { System.out.println(\"APP_MODULE\"); } }\n");
         runner("jrunInit").build();
         Files.delete(projectDir.resolve("build/jrun/modules.properties"));
         fakeGradlew("for a in \"$@\"; do\n"
-                + "  if [ \"$a\" = \":jrunInit\" ]; then\n"
+                + "  if [ \"$a\" = \"jrunInit\" ]; then\n"
                 + "    mkdir -p build/jrun\n"
                 + "    printf ':app=services/app\\napp=services/app\\n' > build/jrun/modules.properties\n"
                 + "  fi\n"
@@ -434,8 +540,8 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
 
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.output().contains("APP_MODULE"), r.output());
-        assertTrue(gradleCalls().contains(":jrunInit"),
-                "a missing module launcher must first refresh the root module map:\n" + gradleCalls());
+        assertTrue(gradleCalls().contains("jrunInit"),
+                "a missing module map must be refreshed before module dispatch:\n" + gradleCalls());
     }
 
     /** 旧版本缓存没有 input-roots；升级后必须先刷新一次，否则依赖模块新增构建文件永远不可见。 */
