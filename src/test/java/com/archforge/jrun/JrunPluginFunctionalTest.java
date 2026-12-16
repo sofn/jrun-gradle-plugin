@@ -321,7 +321,7 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
         minimalBuild();
         config("""
                 [scripts]
-                quote = "a.b.C --msg=\"hi & bye\""
+                quote = "a.b.C --msg=\\"hi & bye\\""
                 """);
 
         runner("help").build();

@@ -129,7 +129,7 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
     }
 
     @Test
-    void dashMDelegatesToTheModuleLauncher() {
+    void dashMRunsTheModuleThroughTheSystemLauncher() {
         write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app'\n");
         buildScript("plugins { id 'com.archforge.jrun' }\n");
         write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n");

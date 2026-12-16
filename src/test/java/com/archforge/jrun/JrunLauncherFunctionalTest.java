@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 启动器端到端：真实执行生成的 ./jrun（bash）。
+ * 启动器端到端：真实执行系统安装的 jrun（bash）。
  *
  * <p>TestKit 的临时项目没有 gradlew。每个用例先用 TestKit 跑一次 jrunInit 准备缓存，
  * 再放一个只记录调用参数的假 gradlew，用来断言启动器有没有调用 Gradle、怎样调用。
@@ -222,7 +222,7 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         assertTrue(r.output().contains("PROP_B=jrun"), "JRUN_OPTS comes last and wins:\n" + r.output());
     }
 
-    /** #!/usr/bin/env -S ./jrun：javac 不认 #!，启动器要换成 JDK 会跳过首行的无扩展名副本。 */
+    /** #!/usr/bin/env -S jrun：javac 不认 #!，启动器要换成 JDK 会跳过首行的无扩展名副本。 */
     @Test
     @DisabledOnOs(OS.WINDOWS)
     void javaFilesWithAShebangRunDirectly() throws IOException {
