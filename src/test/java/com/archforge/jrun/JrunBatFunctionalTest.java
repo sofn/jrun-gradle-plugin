@@ -124,6 +124,54 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
     }
 
     @Test
+    void dashMRefreshesTheModuleMapWhenTheTargetLauncherIsMissing() throws IOException {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app'\n"
+                + "project(':app').projectDir = file('services/app')\n");
+        buildScript("plugins { id 'com.archforge.jrun' }\n");
+        write("services/app/build.gradle",
+                "plugins { id 'com.archforge.jrun' }\njrun { scripts.put('dev', 'Hello.java') }\n");
+        write("services/app/main/Hello.java",
+                "public class Hello { public static void main(String[] a) { System.out.println(\"APP_MODULE\"); } }\n");
+        runner("jrunInit").build();
+        Files.delete(projectDir.resolve("build/jrun/modules.properties"));
+        write("gradlew.bat", "@echo off\r\n"
+                + "echo %* >> \"%~dp0gradle-calls.log\"\r\n"
+                + "echo %* | findstr /c:\":jrunInit\" >nul\r\n"
+                + "if errorlevel 1 exit /b 0\r\n"
+                + "if not exist \"%~dp0build\\jrun\" mkdir \"%~dp0build\\jrun\"\r\n"
+                + "(echo :app=services/app) > \"%~dp0build\\jrun\\modules.properties\"\r\n"
+                + "(echo app=services/app) >> \"%~dp0build\\jrun\\modules.properties\"\r\n"
+                + "exit /b 0\r\n");
+
+        ProcessResult r = bat(projectDir, Map.of(), "-m", "app", "dev");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("APP_MODULE"), r.output());
+        assertTrue(read("gradle-calls.log").contains(":jrunInit"), read("gradle-calls.log"));
+    }
+
+    /** CMD 不逐文件重算 sources；有 project 依赖时，.java 源码模式也必须先刷新依赖 jar。 */
+    @Test
+    void javaSourceModeWithProjectDependenciesRefreshesBeforeRunning() {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app', 'lib'\n");
+        buildScript("plugins { id 'com.archforge.jrun' }\n");
+        write("lib/build.gradle", "plugins { id 'java-library' }\n");
+        write("lib/src/main/java/lib/Greeter.java",
+                "package lib; public class Greeter { public static String greet() { return \"FROM_LIB\"; } }\n");
+        write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n"
+                + "dependencies { implementation project(':lib') }\n");
+        write("app/main/Hello.java",
+                "public class Hello { public static void main(String[] a) { System.out.println(\"HELLO\"); } }\n");
+        runner("jrunInit").build();
+        write("gradlew.bat", "@echo off\r\necho %* >> \"%~dp0gradle-calls.log\"\r\nexit /b 0\r\n");
+
+        ProcessResult r = bat(projectDir, Map.of(), "-m", "app", "Hello.java");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(read("gradle-calls.log").contains("jrunInit"), read("gradle-calls.log"));
+    }
+
+    @Test
     void theGlobalLauncherPrintsItsVersionAndScaffolds() throws IOException {
         Path bin = Files.createDirectories(projectDir.resolve("bin"));
         Files.writeString(bin.resolve("jrun.bat"),

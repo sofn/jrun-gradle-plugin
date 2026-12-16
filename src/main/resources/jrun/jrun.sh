@@ -234,6 +234,11 @@ case "${1:-}" in
     if [[ $# -lt 2 ]]; then echo "用法: ./jrun -m <模块> <命令> [参数...]" >&2; exit 1; fi
     MODULE_DIR="$(module_dir "$2")"
     if [[ ! -f "$MODULE_DIR/jrun" ]]; then
+      echo "→ 初始化模块映射 (Gradle :jrunInit)..." >&2
+      if ! gradle_run --quiet --console=plain :jrunInit >&2; then exit 1; fi
+      MODULE_DIR="$(module_dir "$2")"
+    fi
+    if [[ ! -f "$MODULE_DIR/jrun" ]]; then
       echo "jrun: 模块 '$2' 没有启动器（$MODULE_DIR/jrun）；在该模块应用 jrun 插件后执行一次 gradle jrunInit" >&2
       exit 1
     fi
@@ -328,6 +333,15 @@ inputs_candidates() {
       if [[ -f "$prefix$f" ]]; then printf '%s\n' "$prefix$f"; fi
     done
   fi
+  if [[ -f "$ARGS_DIR/input-roots" ]]; then
+    local dep
+    while IFS= read -r dep; do
+      if [[ -z "$dep" ]]; then continue; fi
+      for f in "${BUILD_FILES[@]}"; do
+        if [[ -f "$dep/$f" ]]; then printf '%s\n' "$dep/$f"; fi
+      done
+    done < "$ARGS_DIR/input-roots"
+  fi
 }
 
 in_list() {
@@ -371,7 +385,8 @@ sources_manifest() {
 
 cache_fresh() {
   local now
-  [[ -f "$ARGS_DIR/source.args" && -f "$ARGS_DIR/class.args" && -f "$ARGS_DIR/sources.sha256" ]] || return 1
+  [[ -f "$ARGS_DIR/source.args" && -f "$ARGS_DIR/class.args" && -f "$ARGS_DIR/sources.sha256" \
+    && -f "$ARGS_DIR/input-roots" ]] || return 1
   inputs_fresh || return 1
   now="$(sources_manifest)" || return 1
   [[ "$now" == "$(cat -- "$ARGS_DIR/sources.sha256")" ]]

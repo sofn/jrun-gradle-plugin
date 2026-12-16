@@ -70,12 +70,13 @@ final class RuntimeMetadataWriter {
             SourceSet main = sourceSets == null ? null : sourceSets.findByName(SourceSet.MAIN_SOURCE_SET_NAME);
             if (main != null) {
                 for (File dir : main.getAllSource().getSrcDirs()) {
-                    if (dir.isDirectory()) {
-                        dependencyRoots.add(InputsFingerprint.relative(projectDir, dir.toPath()));
-                    }
+                    dependencyRoots.add(InputsFingerprint.relative(projectDir, dir.toPath()));
                 }
             }
         }
+        FileWrites.writeIfChanged(argsDir.resolve("input-roots"),
+                dependencyDirs.stream().map(d -> InputsFingerprint.relative(projectDir, d) + "\n")
+                        .collect(Collectors.joining()));
         FileWrites.writeIfChanged(argsDir.resolve("source-roots"),
                 dependencyRoots.stream().map(r -> r + "\n").collect(Collectors.joining()));
 

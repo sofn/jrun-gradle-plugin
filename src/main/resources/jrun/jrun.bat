@@ -31,6 +31,7 @@ call :find_gradlew "%CD%"
 set "ARG_SOURCE=%CD%\%ARGS_DIR%\source.args"
 set "ARG_CLASS=%CD%\%ARGS_DIR%\class.args"
 set "FORCE_REBUILD=0"
+set "MODULE_PREPARED="
 
 rem ---------------------------------------------------------------------------
 rem  Parse arguments
@@ -131,6 +132,7 @@ rem  (content hashes of the build inputs; --rebuild forces a refresh)
 rem ---------------------------------------------------------------------------
 if not exist "%ARGS_DIR%\source.args" goto do_prepare
 if not exist "%ARGS_DIR%\class.args" goto do_prepare
+if not exist "%ARGS_DIR%\input-roots" goto do_prepare
 if "%FORCE_REBUILD%"=="1" goto do_prepare
 call :inputs_fresh
 if errorlevel 1 goto do_prepare
@@ -146,6 +148,10 @@ if not exist "%ARGS_DIR%\source.args" (
 )
 
 :after_prepare
+rem CMD does not re-hash every source file. When project dependencies exist,
+rem .java source mode refreshes their jars before launching (correct over fast).
+set "HAS_PROJECT_DEPS=0"
+if exist "%ARGS_DIR%\source-roots" for %%S in ("%ARGS_DIR%\source-roots") do if %%~zS GTR 0 set "HAS_PROJECT_DEPS=1"
 rem ---------------------------------------------------------------------------
 rem  Named scripts: build\jrun\scripts\<name>.properties (kind/target/deps) and
 rem  <name>.args (fixed Java arguments, already quoted for an @argfile)
@@ -232,6 +238,10 @@ if not exist "!TARGET!" (
     exit /b 1
 )
 call :strip_shebang
+if "!HAS_PROJECT_DEPS!"=="1" (
+    call "!GRADLEW!" --quiet --console=plain jrunInit
+    if errorlevel 1 exit /b 1
+)
 set "PROGRAM=!TARGET!"
 set "RUNTIME=!ARG_SOURCE!"
 goto rjt_launch
@@ -414,10 +424,19 @@ if not defined MODULE_DIR (
     set "MODULE_DIR=!MODULE_DIR::=\!"
 )
 set "MODULE_DIR=!MODULE_DIR:/=\!"
-if not exist "!MODULE_DIR!\jrun.bat" (
-    echo jrun: module '!MODULE!' has no launcher ^(!MODULE_DIR!\jrun.bat^) 1>&2
-    exit /b 1
-)
+if exist "!MODULE_DIR!\jrun.bat" goto module_launch
+if defined MODULE_PREPARED goto module_missing
+set "MODULE_PREPARED=1"
+echo Preparing module mapping ^(Gradle :jrunInit^)... 1>&2
+call "!GRADLEW!" --quiet --console=plain :jrunInit
+if errorlevel 1 exit /b 1
+goto module_dispatch
+
+:module_missing
+echo jrun: module '!MODULE!' has no launcher ^(!MODULE_DIR!\jrun.bat^) 1>&2
+exit /b 1
+
+:module_launch
 call "!MODULE_DIR!\jrun.bat" !MODULE_ARGS!
 exit /b !ERRORLEVEL!
 

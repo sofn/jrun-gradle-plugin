@@ -179,7 +179,8 @@ cd app && ./jrun dev     # 或者进入模块
 ```
 
 每个模块有自己的启动器，会向上找到根目录的 `gradlew`。根项目写出 `build/jrun/modules.properties`
-（项目路径与名字 → 目录）；查不到时 `-m a:b` 按约定对应目录 `a/b`。模块可以依赖普通的 `java-library` 项目
+（项目路径与名字 → 目录）；查不到时 `-m a:b` 按约定对应目录 `a/b`。新克隆里如果还没有映射或模块启动器，
+`-m` 会先通过根项目的 `:jrunInit` 生成。模块可以依赖普通的 `java-library` 项目
 （`implementation(project(":lib"))`），改了 `lib` 之后下一次运行会自动重新构建。
 
 ## IDEA 集成
@@ -197,6 +198,7 @@ cd app && ./jrun dev     # 或者进入模块
 | `.run/jrun - <name>.run.xml` | 项目根 | IntelliJ 运行配置 |
 | `build/jrun/{win,unix}/class.args`、`source.args` | build 下 | 带 classpath 的 `java @argfile`（按平台分目录：Windows 与 WSL 可能共用 `build/`） |
 | `build/jrun/{win,unix}/inputs.sha256`、`sources.sha256` | build 下 | 运行缓存的内容指纹 |
+| `build/jrun/{win,unix}/input-roots`、`source-roots` | build 下 | 用来发现依赖模块后续新增构建输入和源码的目录 |
 | `build/jrun/scripts/<name>.properties`、`<name>.args` | build 下 | 每个 script 的元数据（kind / target / deps、Java 固定参数） |
 | `build/jrun/scripts.properties` | build 下 | `./jrun --help` 展示的 script 一览 |
 | `build/jrun/modules.properties` | 根项目 build 下 | `-m` 用的模块映射 |

@@ -367,4 +367,86 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         jrun("-m", "app", "dev");
         assertTrue(gradleCalls().contains("jrunInit"), "a change in a project dependency must refresh the cache");
     }
+
+    /** 空依赖模块后来才创建第一个源码目录时，也必须触发刷新。 */
+    @Test
+    void aSourceDirectoryCreatedLaterInAProjectDependencyRefreshesTheCache() {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app', 'lib'\n");
+        buildScript("plugins { id 'com.archforge.jrun' }\n");
+        write("lib/build.gradle", "plugins { id 'java-library' }\n");
+        write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n"
+                + "dependencies { implementation project(':lib') }\njrun { scripts.put('dev', 'App') }\n");
+        write("app/main/App.java",
+                "public class App { public static void main(String[] a) { System.out.println(\"APP\"); } }\n");
+        runner("jrunInit").build();
+        fakeGradlew("exit 0\n");
+
+        write("lib/src/main/java/lib/Greeter.java",
+                "package lib; public class Greeter { public static String greet() { return \"FROM_LIB\"; } }\n");
+        jrun("-m", "app", "dev");
+
+        assertTrue(gradleCalls().contains("jrunInit"),
+                "a source root created after jrunInit must still be tracked:\n" + gradleCalls());
+    }
+
+    /** 由根脚本配置的依赖模块可能没有自己的 build.gradle；后来新增时也必须触发刷新。 */
+    @Test
+    void aBuildFileCreatedLaterInAProjectDependencyRefreshesTheCache() {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app', 'lib'\n");
+        buildScript("plugins { id 'com.archforge.jrun' }\n"
+                + "project(':lib') { apply plugin: 'java-library' }\n");
+        write("app/build.gradle", "plugins { id 'com.archforge.jrun' }\n"
+                + "dependencies { implementation project(':lib') }\njrun { scripts.put('dev', 'App') }\n");
+        write("app/main/App.java",
+                "public class App { public static void main(String[] a) { System.out.println(\"APP\"); } }\n");
+        write("lib/.gitkeep", "");
+        runner("jrunInit").build();
+        fakeGradlew("exit 0\n");
+
+        write("lib/build.gradle", "// new module build file\n");
+        jrun("-m", "app", "dev");
+
+        assertTrue(gradleCalls().contains("jrunInit"),
+                "a build input created after jrunInit must invalidate the cache:\n" + gradleCalls());
+    }
+
+    /** 新克隆里没有 build/jrun/modules.properties；非标准模块目录不能只靠 a:b 目录约定猜出来。 */
+    @Test
+    void dashMRefreshesTheModuleMapWhenTheTargetLauncherIsMissing() throws IOException {
+        write("settings.gradle", "rootProject.name = 'multi'\ninclude 'app'\n"
+                + "project(':app').projectDir = file('services/app')\n");
+        buildScript("plugins { id 'com.archforge.jrun' }\n");
+        write("services/app/build.gradle",
+                "plugins { id 'com.archforge.jrun' }\njrun { scripts.put('dev', 'App') }\n");
+        write("services/app/main/App.java",
+                "public class App { public static void main(String[] a) { System.out.println(\"APP_MODULE\"); } }\n");
+        runner("jrunInit").build();
+        Files.delete(projectDir.resolve("build/jrun/modules.properties"));
+        fakeGradlew("for a in \"$@\"; do\n"
+                + "  if [ \"$a\" = \":jrunInit\" ]; then\n"
+                + "    mkdir -p build/jrun\n"
+                + "    printf ':app=services/app\\napp=services/app\\n' > build/jrun/modules.properties\n"
+                + "  fi\n"
+                + "done\n"
+                + "exit 0\n");
+
+        ProcessResult r = jrun("-m", "app", "dev");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("APP_MODULE"), r.output());
+        assertTrue(gradleCalls().contains(":jrunInit"),
+                "a missing module launcher must first refresh the root module map:\n" + gradleCalls());
+    }
+
+    /** 旧版本缓存没有 input-roots；升级后必须先刷新一次，否则依赖模块新增构建文件永远不可见。 */
+    @Test
+    void aCacheWithoutInputRootsIsRefreshedOnce() throws IOException {
+        helloProject("");
+        fakeGradlew("exit 0\n");
+        Files.delete(projectDir.resolve("build/jrun").resolve(platformDir()).resolve("input-roots"));
+
+        assertEquals(0, jrun("Hello").exitCode());
+        assertTrue(gradleCalls().contains("jrunInit"), "a pre-input-roots cache must refresh once");
+    }
+
 }

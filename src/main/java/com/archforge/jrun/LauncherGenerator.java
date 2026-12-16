@@ -89,7 +89,7 @@ final class LauncherGenerator {
         if (crlf) {
             content = content.replace("\n", "\r\n");
         }
-        FileWrites.writeIfChanged(target, content);
+        FileWrites.writeAtomicallyIfChanged(target, content);
         if (!crlf) {
             File file = target.toFile();
             if (!file.canExecute()) {

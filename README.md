@@ -184,7 +184,8 @@ cd app && ./jrun dev     # or inside the module
 ```
 
 Every module gets its own launcher, which finds the root `gradlew`. The root writes `build/jrun/modules.properties`
-(project path and name → directory); `-m a:b` falls back to the directory `a/b`. Modules may depend on plain
+(project path and name → directory); `-m a:b` falls back to the directory `a/b`. If a fresh checkout does not have the
+map or the module launcher yet, `-m` refreshes them through the root `:jrunInit` first. Modules may depend on plain
 `java-library` projects (`implementation(project(":lib"))`): an edit in `lib` triggers a rebuild on the next run.
 
 ## IDE integration
@@ -202,6 +203,7 @@ Every module gets its own launcher, which finds the root `gradlew`. The root wri
 | `.run/jrun - <name>.run.xml` | project root | IntelliJ run configurations |
 | `build/jrun/{win,unix}/class.args`, `source.args` | build | `java @argfile` with the classpath (per platform: Windows and WSL can share `build/`) |
 | `build/jrun/{win,unix}/inputs.sha256`, `sources.sha256` | build | content fingerprints of the runtime cache |
+| `build/jrun/{win,unix}/input-roots`, `source-roots` | build | project dependency directories scanned for inputs and sources created later |
 | `build/jrun/scripts/<name>.properties`, `<name>.args` | build | per-script metadata (kind/target/deps, fixed Java arguments) |
 | `build/jrun/scripts.properties` | build | script overview for `./jrun --help` |
 | `build/jrun/modules.properties` | root build | module map for `-m` |
