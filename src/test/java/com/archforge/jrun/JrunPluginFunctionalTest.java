@@ -311,7 +311,7 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
         assertTrue(out.contains(":jrunInit"),
                 "jrunInit should be finalized by the wrapper task, got:\n" + out);
         assertTrue(exists("build/jrun/" + platformDir() + "/source.args"),
-                "gradle wrapper should leave the argfile cache ready for ./jrun");
+                "gradle wrapper should leave the argfile cache ready for jrun");
     }
 
     @Test
@@ -452,7 +452,7 @@ class JrunPluginFunctionalTest extends AbstractJrunTest {
     /**
      * Kotlin DSL 扩展函数：在 build.gradle.kts 里手写 tasks.register 时，
      * 用 jrunMain(...) 一行搞定 classpath/mainClass。
-     * （这种写法在 IDEA 里会显示 gutter 运行图标，scripts.put 不会。）
+     * （这种写法在 IDEA 里会显示 gutter 运行图标，jrun.toml 里的 script 不会。）
      */
     @Test
     void jrunMainExtensionConfiguresJavaExecTask() {

@@ -61,6 +61,8 @@ class JrunInstallerTest extends AbstractJrunTest {
         assertTrue(Files.isExecutable(jrun), "jrun should land in ~/.local/bin");
         assertTrue(Files.isRegularFile(home.resolve(".local/share/jrun/wrapper/gradle/wrapper/gradle-wrapper.jar")));
         assertTrue(r.output().contains("jrun " + JrunVersion.get()), r.output());
+        assertTrue(r.output().contains("cd my-app && jrun"), r.output());
+        assertFalse(r.output().contains("./jrun"), r.output());
     }
 
     @Test

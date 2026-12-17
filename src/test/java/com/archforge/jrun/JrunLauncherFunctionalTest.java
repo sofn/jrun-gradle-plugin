@@ -64,9 +64,24 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
     void globalLauncherRunsAProjectWithoutAnyProjectLocalLauncher() {
         helloProject("");
         assertFalse(exists("jrun"), "the plugin must not generate a root launcher by default");
+        write("jrun", "#!/bin/sh\necho STALE_PROJECT_LAUNCHER\nexit 42\n");
         fakeGradlew("exit 1\n");
 
         ProcessResult r = systemJrun("Hello");
+
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("HELLO"), r.output());
+        assertFalse(r.output().contains("STALE_PROJECT_LAUNCHER"), r.output());
+        assertEquals("", gradleCalls(), "a cache hit must not start Gradle");
+    }
+
+    @Test
+    void anExplicitProjectLauncherStillWorksWhenInvokedDirectly() {
+        helloProject("launchers = [\"bash\"]\n");
+        assertTrue(exists("jrun"), "the compatibility launcher must be explicitly generated");
+        fakeGradlew("exit 1\n");
+
+        ProcessResult r = runBash(projectDir.resolve("jrun"), projectDir, Map.of(), "Hello");
 
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.output().contains("HELLO"), r.output());
@@ -362,6 +377,39 @@ class JrunLauncherFunctionalTest extends AbstractJrunTest {
         ProcessResult result = runBash(systemJrun(), projectDir, Map.of(), "init");
 
         assertNotEquals(0, result.exitCode(), result.output());
+    }
+
+    @Test
+    void aSettingsOnlyRootRejectsDirectExecution() {
+        write("settings.gradle.kts", "rootProject.name = \"container\"\n");
+
+        ProcessResult r = runBash(systemJrun(), projectDir, Map.of(), "Hello");
+
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("-m"), r.output());
+    }
+
+    @Test
+    void aRootWithoutThePluginGetsAClearModuleError() {
+        settings("plain");
+        buildScript("plugins { id 'java' }\n");
+        fakeGradlew("exit 0\n");
+
+        ProcessResult r = systemJrun("Hello");
+
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("com.archforge.jrun"), r.output());
+        assertTrue(r.output().contains("-m"), r.output());
+    }
+
+    @Test
+    void initRefusesToOverwriteAnExistingRootToml() {
+        write("jrun.toml", "main = \"KeepMe\"\n");
+
+        ProcessResult r = runBash(systemJrun(), projectDir, Map.of(), "init", ".");
+
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertEquals("main = \"KeepMe\"\n", read("jrun.toml"));
     }
 
     @Test

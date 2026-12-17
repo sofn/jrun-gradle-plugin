@@ -84,7 +84,7 @@ final class ScriptResolver {
         for (Map.Entry<String, Spec> e : specs.entrySet()) {
             if (all.containsKey(e.getKey())) {
                 throw new InvalidUserDataException("jrun script '" + e.getKey()
-                        + "' is declared twice (scripts.put and script { })");
+                        + "' is declared twice in jrun.toml");
             }
             all.put(e.getKey(), e.getValue());
         }

@@ -56,7 +56,6 @@
 | 中文 / 非 ASCII 路径 | Linux CI 上可用 `项目-测试/` 目录名；Windows 上更关键（编码） |
 | 超长 classpath | 依赖 100+ jar 时 argfile 是否仍正确（Spring Boot 全家桶已接近） |
 | 无 Java 环境 | 脚本应输出可读提示而不是 `command not found`；可用 `env -u JAVA_HOME PATH=/nonexistent` 模拟 |
-| `--rebuild` 强制刷新 | 需要项目内有 wrapper，或让脚本支持 `JRUN_GRADLE` 环境变量注入 Gradle 可执行路径 |
 | 重复应用插件 | `id 'com.archforge.jrun'` 应用两次不应报错 |
 | 并发执行 | 两个 `jrun` 同时启动不应互相写坏 argfile（当前是"后写覆盖"，幂等所以多半安全，但值得验证） |
 

@@ -86,4 +86,4 @@ case ":${PATH:-}:" in
     echo "  export PATH=\"$BIN_DIR:\$PATH\""
     ;;
 esac
-echo "Get started: jrun init my-app && cd my-app && ./jrun"
+echo "Get started: jrun init my-app && cd my-app && jrun"

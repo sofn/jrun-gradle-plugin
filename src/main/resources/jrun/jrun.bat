@@ -168,7 +168,9 @@ echo Preparing runtime ^(Gradle jrunInit^)... 1>&2
 call "!GRADLEW!" --quiet --console=plain jrunInit
 if errorlevel 1 exit /b 1
 if not exist "%ARGS_DIR%\source.args" (
-    echo Missing %ARGS_DIR%\source.args - run: gradlew jrunInit 1>&2
+    echo Missing %ARGS_DIR%\source.args 1>&2
+    echo The current project may not apply com.archforge.jrun; at a multi-module root use jrun -m or cd into a module. 1>&2
+    echo If the plugin is applied, run: gradlew jrunInit 1>&2
     exit /b 1
 )
 
@@ -576,6 +578,7 @@ if exist "!TARGET_DIR!\build.gradle.kts" goto init_exists
 if exist "!TARGET_DIR!\build.gradle" goto init_exists
 if exist "!TARGET_DIR!\settings.gradle.kts" goto init_exists
 if exist "!TARGET_DIR!\settings.gradle" goto init_exists
+if exist "!TARGET_DIR!\jrun.toml" goto init_config_exists
 for %%I in ("!TARGET_DIR!") do set "PROJECT_NAME=%%~nxI"
 set "SETTINGS=!TARGET_DIR!\settings.gradle.kts"
 type nul > "!SETTINGS!"
@@ -631,7 +634,11 @@ echo Created jrun project: !TARGET_DIR!
 echo   cd "!TARGET_DIR!" ^&^& jrun
 exit /b 0
 :init_exists
-echo jrun init: !TARGET_DIR! is already a Gradle project 1>&2
+echo jrun init: !TARGET_DIR! is already a Gradle project - build or settings file exists 1>&2
+exit /b 1
+
+:init_config_exists
+echo jrun init: !TARGET_DIR! already contains jrun.toml; refusing to overwrite it 1>&2
 exit /b 1
 
 :show_help

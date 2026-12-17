@@ -202,11 +202,13 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
     void globalBatRunsAProjectWithoutAnyProjectLocalLauncher() {
         project("");
         assertFalse(exists("jrun.bat"), "the plugin must not generate a project launcher by default");
+        write("jrun.bat", "@echo off\r\necho STALE_PROJECT_LAUNCHER\r\nexit /b 42\r\n");
 
         ProcessResult r = bat(projectDir, Map.of(), "Hello");
 
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.output().contains("HELLO"), r.output());
+        assertFalse(r.output().contains("STALE_PROJECT_LAUNCHER"), r.output());
     }
 
     @Test
@@ -278,6 +280,39 @@ class JrunBatFunctionalTest extends AbstractJrunTest {
         ProcessResult r = bat(projectDir, Map.of(), "init");
 
         assertNotEquals(0, r.exitCode(), r.output());
+    }
+
+    @Test
+    void aSettingsOnlyRootRejectsDirectExecution() {
+        write("settings.gradle", "rootProject.name = 'container'\n");
+
+        ProcessResult r = bat(projectDir, Map.of(), "Hello");
+
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("-m"), r.output());
+    }
+
+    @Test
+    void aRootWithoutThePluginGetsAClearModuleError() {
+        write("settings.gradle", "rootProject.name = 'plain'\n");
+        write("build.gradle", "plugins { id 'java' }\n");
+        write("gradlew.bat", "@echo off\r\nexit /b 0\r\n");
+
+        ProcessResult r = bat(projectDir, Map.of(), "Hello");
+
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("com.archforge.jrun"), r.output());
+        assertTrue(r.output().contains("-m"), r.output());
+    }
+
+    @Test
+    void initRefusesToOverwriteAnExistingRootToml() {
+        write("jrun.toml", "main = \"KeepMe\"\n");
+
+        ProcessResult r = bat(projectDir, Map.of(), "init", ".");
+
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertEquals("main = \"KeepMe\"\n", read("jrun.toml"));
     }
 
     @Test

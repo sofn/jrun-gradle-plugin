@@ -147,7 +147,7 @@ gradlePlugin {
             id = "com.archforge.jrun"
             implementationClass = "com.archforge.jrun.JrunPlugin"
             displayName = "jrun"
-            description = "Flat main/test layout, generated ./jrun launchers and package.json-like scripts"
+            description = "Flat main/test layout, system jrun launcher and package.json-like scripts"
             tags.set(
                 listOf(
                     "java", "kotlin", "groovy", "runner", "scripts",

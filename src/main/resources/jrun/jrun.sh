@@ -134,7 +134,11 @@ init_project() {
   mkdir -p -- "$target"
   target="$(cd -- "$target" && pwd)"
   if is_gradle_dir "$target"; then
-    echo "jrun init: $target 已经是 Gradle 项目（存在 build.gradle(.kts)）" >&2
+    echo "jrun init: $target 已经是 Gradle 项目（存在 build 或 settings 文件）" >&2
+    return 1
+  fi
+  if [[ -f "$target/jrun.toml" ]]; then
+    echo "jrun init: $target 已存在 jrun.toml；为避免覆盖配置，停止初始化" >&2
     return 1
   fi
   name="$(basename -- "$target" | tr -c 'A-Za-z0-9._\n-' '-')"
@@ -458,7 +462,8 @@ fi
 
 if [[ ! -f "$ARGS_DIR/source.args" || ! -f "$ARGS_DIR/class.args" ]]; then
   echo "找不到运行参数文件: $ARGS_DIR/*.args" >&2
-  echo "请手动执行: ./gradlew jrunInit" >&2
+  echo "当前项目可能没有应用 com.archforge.jrun；多模块构建根请用 jrun -m <模块> <命令>，或进入模块目录。" >&2
+  echo "若确认已应用插件，请手动执行: gradlew jrunInit" >&2
   exit 1
 fi
 
